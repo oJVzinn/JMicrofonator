@@ -6,7 +6,7 @@ Soundboard desktop em Tauri 2 para Ubuntu 26.04.1, GNOME 50, Wayland e PipeWire.
 
 O protótipo de console testa um clipe local pelo WASAPI. Ele usa um par de dispositivos de áudio virtual **já instalado**: selecione a saída de reprodução do par no protótipo e a entrada de gravação correspondente no CS2. O app não cria um driver de microfone nem muda os dispositivos padrão do Windows.
 
-Baixe `prototipo_windows.exe` nos artefatos da execução **Protótipo Windows** no GitHub Actions, ou compile no Windows com Rust e as ferramentas de compilação C++ do Visual Studio:
+Baixe `prototipo_windows.exe` nos anexos de [GitHub Releases](https://github.com/oJVzinn/JMicrofonator/releases) ou nos artefatos da execução **Protótipo Windows** no GitHub Actions, ou compile no Windows com Rust e as ferramentas de compilação C++ do Visual Studio:
 
 ```powershell
 cargo build --locked --manifest-path src-tauri/Cargo.toml --release --no-default-features --example prototipo_windows
@@ -128,7 +128,7 @@ npm run tauri build -- --bundles deb
 
 ## Publicar uma versão
 
-Em **Actions → Release Linux → Run workflow**, a execução manual compila e disponibiliza os pacotes e `SHA256SUMS` na página da execução, sem criar uma Release.
+Em **Actions → Release → Run workflow**, a execução manual compila e disponibiliza os pacotes Linux, o protótipo Windows e `SHA256SUMS` na página da execução, sem criar uma Release.
 
 Para publicar, mantenha a versão do Tauri, do Cargo e do npm sincronizada, incluindo os arquivos de lock. Faça commit dessas mudanças e envie a tag correspondente:
 
@@ -137,7 +137,7 @@ git tag v0.1.2
 git push origin v0.1.2
 ```
 
-Substitua `0.1.2` pela versão do commit. O workflow recusa uma tag que não corresponda ao `version` em `src-tauri/tauri.conf.json`. A Release só fica pública depois que todos os pacotes e os checksums forem anexados.
+Substitua `0.1.2` pela versão do commit. O workflow recusa uma tag que não corresponda ao `version` em `src-tauri/tauri.conf.json`. A Release só fica pública depois que todos os pacotes Linux, o protótipo Windows e os checksums forem anexados.
 
 ## Validação no Ubuntu
 
