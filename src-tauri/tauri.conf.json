@@ -3,7 +3,7 @@
   "productName": "JMicrofonator",
   "identifier": "io.github.jmicrofonator.JMicrofonator",
   "mainBinaryName": "io.github.jmicrofonator.JMicrofonator",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "build": {
     "beforeDevCommand": "npm run dev",
     "devUrl": "http://127.0.0.1:1420",

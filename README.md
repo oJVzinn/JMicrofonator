@@ -9,7 +9,7 @@ Baixe o instalador `JMicrofonator_*_x64-setup.exe` em [GitHub Releases](https://
 1. No instalador, aceite instalar o **VB-CABLE** se ainda não estiver presente. Confirme a elevação, clique em **Install Driver** no instalador do driver e reinicie o Windows.
 2. Em **Configurações**, escolha o **Microfone físico para misturar** e salve. A saída automática usa **CABLE Input**. Para usar outro cabo virtual, selecione a saída de reprodução dele nessa tela.
 3. No CS2, selecione **CABLE Output** (ou a entrada de gravação do outro cabo) e configure o modo pressionar para falar. Use o mesmo controle de voz no JMicrofonator.
-4. Importe um clipe, clique em **Editar** e configure um atalho como `CTRL+SHIFT+F8` ou `Mouse4`. Fora da janela do app, acione o atalho uma vez para tocar em loop e de novo para parar.
+4. Importe um clipe, clique em **Editar** e configure um atalho como `CTRL+SHIFT+F8` ou `Mouse4`. Fora da janela do app, acione o atalho uma vez para tocar em loop e de novo para parar. Enquanto o loop dura, o app reenvia o pressionar do controle de voz a cada 100 ms e só o solta ao parar.
 
 Os cinco botões padrão (`Mouse1` a `Mouse5`) funcionam no controle de voz e nos atalhos de clipe, sem selecionar um modelo de mouse. Para botões extras que o fabricante expõe apenas no próprio software, atribua uma tecla nesse software e capture a tecla no app.
 

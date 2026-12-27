@@ -14,6 +14,9 @@ use tokio::{
     time::{Instant, sleep_until},
 };
 
+#[cfg(target_os = "windows")]
+const VOICE_REPEAT_INTERVAL: Duration = Duration::from_millis(100);
+
 #[derive(Clone)]
 pub struct VoiceSettings {
     pub key: String,
@@ -290,6 +293,19 @@ impl Player {
             };
             sleep_until(ready).await;
             player.start_audio(generation).await;
+            #[cfg(target_os = "windows")]
+            {
+                drop(player);
+                loop {
+                    tokio::time::sleep(VOICE_REPEAT_INTERVAL).await;
+                    let Some(player) = weak.upgrade() else {
+                        break;
+                    };
+                    if !player.repeat_voice(generation).await {
+                        break;
+                    }
+                }
+            }
         });
         Ok(())
     }
@@ -348,6 +364,34 @@ impl Player {
                 let _ = self.finish(&mut state, Some(format!("{error:#}"))).await;
             }
         }
+    }
+
+    #[cfg(target_os = "windows")]
+    async fn repeat_voice(&self, generation: u64) -> bool {
+        let mut state = self.state.lock().await;
+        if !state.playing
+            || !state
+                .run
+                .as_ref()
+                .is_some_and(|run| run.generation == generation)
+        {
+            return false;
+        }
+        let (Some(key), Some(keyboard)) = (state.held, state.keyboard.as_ref()) else {
+            return false;
+        };
+        // Repeat only the press. Holding the state lock prevents a repeat
+        // from arriving after stop has released the push-to-talk control.
+        if let Err(error) = keyboard.send(key, true).await {
+            let _ = self
+                .finish(
+                    &mut state,
+                    Some(format!("Falha ao repetir o controle de voz: {error:#}")),
+                )
+                .await;
+            return false;
+        }
+        true
     }
 
     async fn finish(&self, state: &mut State, message: Option<String>) -> Result<()> {
