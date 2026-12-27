@@ -1,0 +1,7 @@
+{
+  "mainBinaryName": "JMicrofonator",
+  "bundle": {
+    "targets": ["nsis"],
+    "icon": ["icons/icon.ico"]
+  }
+}

@@ -20,7 +20,8 @@ impl Input {
             let button = button.parse().ok()?;
             return (1..=5).contains(&button).then_some(Self::Mouse(button));
         }
-        let key = match name.as_str() {
+        let name = name.strip_prefix("KEY_").unwrap_or(&name);
+        let key = match name {
             "ESC" | "ESCAPE" => VK_ESCAPE,
             "SPACE" => VK_SPACE,
             "TAB" => VK_TAB,
@@ -37,11 +38,43 @@ impl Input {
             "INSERT" => VK_INSERT,
             "DELETE" => VK_DELETE,
             "CAPS_LOCK" | "CAPSLOCK" => VK_CAPITAL,
-            "KP_ADD" => VK_ADD,
-            "KP_SUBTRACT" => VK_SUBTRACT,
-            "KP_MULTIPLY" => VK_MULTIPLY,
-            "KP_DIVIDE" => VK_DIVIDE,
-            "KP_DECIMAL" => VK_DECIMAL,
+            "NUM_LOCK" | "NUMLOCK" => VK_NUMLOCK,
+            "SCROLL_LOCK" | "SCROLLLOCK" => VK_SCROLL,
+            "PAUSE" => VK_PAUSE,
+            "SYSRQ" | "PRINT" => VK_SNAPSHOT,
+            "COMPOSE" | "MENU" => VK_APPS,
+            "LEFTSHIFT" => VK_LSHIFT,
+            "RIGHTSHIFT" => VK_RSHIFT,
+            "LEFTCTRL" => VK_LCONTROL,
+            "RIGHTCTRL" => VK_RCONTROL,
+            "LEFTALT" => VK_LMENU,
+            "RIGHTALT" => VK_RMENU,
+            "LEFTMETA" => VK_LWIN,
+            "RIGHTMETA" => VK_RWIN,
+            "GRAVE" => VK_OEM_3,
+            "MINUS" => VK_OEM_MINUS,
+            "EQUAL" => VK_OEM_PLUS,
+            "LEFTBRACE" => VK_OEM_4,
+            "RIGHTBRACE" => VK_OEM_6,
+            "BACKSLASH" => VK_OEM_5,
+            "SEMICOLON" => VK_OEM_1,
+            "APOSTROPHE" => VK_OEM_7,
+            "COMMA" => VK_OEM_COMMA,
+            "DOT" => VK_OEM_PERIOD,
+            "SLASH" => VK_OEM_2,
+            "102ND" => VK_OEM_102,
+            "KPPLUS" | "KP_ADD" => VK_ADD,
+            "KPMINUS" | "KP_SUBTRACT" => VK_SUBTRACT,
+            "KPASTERISK" | "KP_MULTIPLY" => VK_MULTIPLY,
+            "KPSLASH" | "KP_DIVIDE" => VK_DIVIDE,
+            "KPDOT" | "KPCOMMA" | "KP_DECIMAL" => VK_DECIMAL,
+            "MUTE" => VK_VOLUME_MUTE,
+            "VOLUMEDOWN" => VK_VOLUME_DOWN,
+            "VOLUMEUP" => VK_VOLUME_UP,
+            "PLAYPAUSE" => VK_MEDIA_PLAY_PAUSE,
+            "STOPCD" => VK_MEDIA_STOP,
+            "NEXTSONG" => VK_MEDIA_NEXT_TRACK,
+            "PREVIOUSSONG" => VK_MEDIA_PREV_TRACK,
             _ => match name.as_bytes() {
                 [byte] if byte.is_ascii_alphanumeric() => u16::from(*byte),
                 _ => {
@@ -53,7 +86,11 @@ impl Input {
                             return Some(Self::Key(VK_F1 + n - 1));
                         }
                     }
-                    let n = name.strip_prefix("KP_")?.parse::<u16>().ok()?;
+                    let n = name
+                        .strip_prefix("KP")?
+                        .trim_start_matches('_')
+                        .parse::<u16>()
+                        .ok()?;
                     return (0..=9).contains(&n).then_some(Self::Key(VK_NUMPAD0 + n));
                 }
             },
@@ -90,8 +127,7 @@ impl Keyboard {
         _persist: bool,
         _on_closed: impl FnOnce() + Send + 'static,
     ) -> Result<(Self, Option<String>)> {
-        // The Windows prototype is explicitly started by the user. SendInput is
-        // scoped to the current interactive desktop and does not require a portal.
+        // SendInput is scoped to the current interactive desktop.
         Ok((Self(device), None))
     }
 

@@ -1,29 +1,28 @@
 # JMicrofonator
 
-Soundboard desktop em Tauri 2 para Ubuntu 26.04.1, GNOME 50, Wayland e PipeWire. Cada clipe toca em loop na entrada virtual **JMicrofonator**. Um toque pressiona a tecla de voz; outro toque no mesmo atalho encerra o loop e solta a tecla.
+Soundboard desktop em Tauri 2 para Linux (GNOME, Wayland e PipeWire) e Windows (WASAPI). Um toque pressiona o controle de voz e inicia o clipe em loop; outro toque no mesmo atalho encerra o loop e solta o controle.
 
-## Windows: protótipo experimental
+## Windows (x64)
 
-O protótipo de console testa um clipe local pelo WASAPI. Ele usa um par de dispositivos de áudio virtual **já instalado**: selecione a saída de reprodução do par no protótipo e a entrada de gravação correspondente no CS2. O app não cria um driver de microfone nem muda os dispositivos padrão do Windows.
+Baixe o instalador `JMicrofonator_*_x64-setup.exe` em [GitHub Releases](https://github.com/oJVzinn/JMicrofonator/releases) ou no artefato `jmicrofonator-windows-x64` de uma execução do GitHub Actions que inclua a interface gráfica. Após instalar, abra **JMicrofonator** pelo menu Iniciar.
 
-Baixe `prototipo_windows.exe` nos anexos de [GitHub Releases](https://github.com/oJVzinn/JMicrofonator/releases) ou nos artefatos da execução **Protótipo Windows** no GitHub Actions, ou compile no Windows com Rust e as ferramentas de compilação C++ do Visual Studio:
+1. Com um cabo de áudio virtual já instalado, abra **Configurações**, selecione a saída de reprodução do cabo (por exemplo, **CABLE Input**) e salve.
+2. No CS2, selecione a entrada de gravação correspondente (por exemplo, **CABLE Output**) e configure o modo pressionar para falar. Use a mesma tecla ou botão de voz no JMicrofonator.
+3. Importe um clipe, clique em **Editar** e configure um atalho de teclado (por exemplo, `CTRL+SHIFT+F8`). Com o jogo em foco, acione o atalho uma vez para tocar em loop e de novo para parar. Também é possível iniciar pela biblioteca e voltar ao jogo durante a contagem.
 
+No Windows, os botões do mouse podem ser usados para pressionar para falar. Atalhos globais de mouse e mistura com o microfone físico estão disponíveis no Linux. O aplicativo usa um cabo virtual existente, preserva os dispositivos padrão e ainda precisa ser validado em uma sessão real do CS2 no Windows.
+
+Para gerar o instalador no Windows, use Node.js 22, Rust 1.101, as ferramentas C++ do Visual Studio e o WebView2:
 ```powershell
-cargo build --locked --manifest-path src-tauri/Cargo.toml --release --no-default-features --example prototipo_windows
+npm ci
+npm run tauri build -- --ci --bundles nsis -- --locked
 ```
 
-No diretório do executável, liste as saídas e use o identificador WASAPI da saída virtual:
+O instalador fica em `src-tauri/target/release/bundle/nsis/`.
 
-```powershell
-.\prototipo_windows.exe --listar-saidas
-.\prototipo_windows.exe '<ID WASAPI>' 'C:\caminho\clipe.wav' 'CTRL+SHIFT+F8' 'V'
-```
+O `prototipo_windows.exe` de console continua disponível para diagnóstico. Rode-o com `--listar-saidas` para obter os IDs WASAPI ou passe o ID entre aspas seguido do caminho de um clipe.
 
-Configure o modo pressionar para falar no CS2 com a tecla escolhida (`V` no exemplo). O controle de voz também pode ser um botão `Mouse1` a `Mouse5`; o atalho global do protótipo é de teclado. Com o jogo em foco, toque uma vez para iniciar o loop e outra para parar. Use `Ctrl+C` para encerrar o programa. Para validar, confira com outro jogador se pelo menos duas repetições chegam completas e se o segundo toque fecha a voz.
-
-A interface Tauri, o instalador e a mistura com o microfone físico continuam disponíveis somente no Linux. O recebimento do controle simulado pelo CS2 no Windows ainda precisa ser testado em uma sessão real do jogo.
-
-## Instalar e usar
+## Instalar e usar no Linux
 
 Os pacotes publicados ficam em [GitHub Releases](https://github.com/oJVzinn/JMicrofonator/releases). Baixe o formato da sua distribuição (Linux x86-64):
 
@@ -64,7 +63,7 @@ No AppImage, a autorização de leitura do mouse usa `pkexec` e `setfacl` do sis
 Se você compilou o `.deb` localmente, instale-o a partir da raiz do projeto:
 
 ```sh
-sudo apt install ./src-tauri/target/release/bundle/deb/JMicrofonator_0.1.3_amd64.deb
+sudo apt install ./src-tauri/target/release/bundle/deb/JMicrofonator_0.2.0_amd64.deb
 ```
 
 1. Abra o **JMicrofonator** antes do CS2. Em **Configurações → Controle de voz do CS2**, clique em **Capturar** e pressione a mesma tecla física ou botão que você usa para falar no jogo. Por padrão, o app usa **V**, espera **150 ms** depois de pressioná-la e dá **2 s** para voltar ao jogo ao tocar pela janela.
@@ -128,16 +127,16 @@ npm run tauri build -- --bundles deb
 
 ## Publicar uma versão
 
-Em **Actions → Release → Run workflow**, a execução manual compila e disponibiliza os pacotes Linux, o protótipo Windows e `SHA256SUMS` na página da execução, sem criar uma Release.
+Em **Actions → Release → Run workflow**, a execução manual disponibiliza os pacotes Linux e seus checksums, o instalador gráfico e o protótipo de console do Windows, sem criar uma Release.
 
 Para publicar, mantenha a versão do Tauri, do Cargo e do npm sincronizada, incluindo os arquivos de lock. Faça commit dessas mudanças e envie a tag correspondente:
 
 ```sh
-git tag v0.1.2
-git push origin v0.1.2
+git tag -a v0.2.0 -m "JMicrofonator 0.2.0"
+git push origin v0.2.0
 ```
 
-Substitua `0.1.2` pela versão do commit. O workflow recusa uma tag que não corresponda ao `version` em `src-tauri/tauri.conf.json`. A Release só fica pública depois que todos os pacotes Linux, o protótipo Windows e os checksums forem anexados.
+Substitua `0.2.0` pela versão do commit. O workflow recusa uma tag que não corresponda ao `version` em `src-tauri/tauri.conf.json`. A Release só fica pública depois que todos os pacotes Linux, o instalador e o protótipo do Windows, e os checksums forem anexados.
 
 ## Validação no Ubuntu
 

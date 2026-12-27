@@ -68,7 +68,7 @@ export function App() {
       const errors = [];
       for (const path of paths) {
         try { setCatalog(await backend.importClip(path)); }
-        catch (error) { errors.push(`${path.split("/").at(-1)}: ${String(error)}`); }
+        catch (error) { errors.push(`${path.split(/[\\/]/).at(-1)}: ${String(error)}`); }
       }
       if (errors.length) setNotice(errors.join("\n"));
     } finally {
@@ -82,7 +82,7 @@ export function App() {
     {notice && <button className="secondary" onClick={() => void action(backend.quit)}>Sair</button>}
   </main>;
 
-  const { catalog, playback, shortcuts, audio, mouse } = data;
+  const { catalog, playback, shortcuts, audio, mouse, windows } = data;
   const current = catalog.clips.find(({ id }) => id === playback.clipId);
   const voiceDevice = /^Mouse[1-8]$/i.test(catalog.settings.voiceKey) ? "Mouse" : "Teclado";
   const permission = playback.keyboard === "authorized"
@@ -115,7 +115,7 @@ export function App() {
       {playback.keyboard !== "authorized" && <button className="text-button" disabled={playback.keyboard === "pending"}
         onClick={() => void action(backend.authorizeKeyboard)}>Autorizar {voiceDevice.toLowerCase()}</button>}
       <span className="separator" />
-      <span>{shortcuts.phase === "pending" ? "Atalhos: aguardando o GNOME" :
+      <span>{shortcuts.phase === "pending" ? windows ? "Atalhos: registrando no Windows" : "Atalhos: aguardando o GNOME" :
         shortcuts.phase === "error" ? "Atalhos indisponíveis" : `Atalhos atribuídos: ${assigned}/${requested}`}</span>
       {requested > 0 && shortcuts.phase !== "pending" && <button className="text-button"
         onClick={() => void action(backend.registerShortcuts)}>Registrar novamente</button>}
@@ -133,10 +133,10 @@ export function App() {
       ? <Soundboard clips={catalog.clips} shortcuts={shortcuts} playback={playback} mouse={mouse}
           importing={importing} onImport={() => void action(importClips)}
           onToggle={(id) => void action(() => backend.toggleClip(id))} onEdit={setEditing} />
-      : <SettingsPanel settings={catalog.settings} onSave={async (settings) => {
+      : <SettingsPanel windows={windows} settings={catalog.settings} onSave={async (settings) => {
         setCatalog(await backend.updateSettings(settings));
       }} />}
-    {editing && <ClipEditor key={editing.id} clip={editing} assigned={
+    {editing && <ClipEditor key={editing.id} windows={windows} clip={editing} assigned={
       mouse.buttons.includes(editing.shortcut) ? editing.shortcut : shortcuts.assigned[editing.id]}
       onClose={() => setEditing(undefined)}
       onSave={async (clip) => setCatalog(await backend.updateClip(clip))}

@@ -37,6 +37,8 @@ pub struct Settings {
     pub focus_ms: u64,
     pub microphone: Option<String>,
     pub shortcut_mouse: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub audio_output: Option<String>,
 }
 
 impl Default for Settings {
@@ -47,6 +49,7 @@ impl Default for Settings {
             focus_ms: 2000,
             microphone: None,
             shortcut_mouse: None,
+            audio_output: None,
         }
     }
 }
@@ -117,6 +120,7 @@ impl Library {
             serde_json::to_writer_pretty(&mut output, &catalog)?;
             output.flush()?;
             output.get_ref().sync_all()?;
+            drop(output);
             fs::rename(&temporary, &destination)?;
             Ok(())
         })();
@@ -125,6 +129,7 @@ impl Library {
         }
         result?;
         self.catalog = catalog;
+        #[cfg(unix)]
         File::open(&self.root)?.sync_all()?;
         Ok(())
     }
@@ -177,6 +182,7 @@ impl Library {
             ensure!(decoder.next()?.is_some(), "O arquivo não contém áudio");
             while decoder.next()?.is_some() {}
             copy.sync_all()?;
+            #[cfg(unix)]
             File::open(directory)?.sync_all()?;
             Ok(clip)
         })();

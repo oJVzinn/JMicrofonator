@@ -3,13 +3,14 @@ import { backend, type Microphone, type MouseDevice, type Settings } from "../..
 import { BindingField } from "../input/BindingField";
 
 interface Props {
+  windows: boolean;
   settings: Settings;
   onSave: (settings: Settings) => Promise<void>;
 }
 
-export function SettingsPanel({ settings, onSave }: Props) {
+export function SettingsPanel({ windows, settings, onSave }: Props) {
   const [draft, setDraft] = useState(settings);
-  const [microphones, setMicrophones] = useState<Microphone[]>([]);
+  const [sources, setSources] = useState<Microphone[]>([]);
   const [mice, setMice] = useState<MouseDevice[]>([]);
   const [sourceError, setSourceError] = useState("");
   const [result, setResult] = useState("");
@@ -17,10 +18,11 @@ export function SettingsPanel({ settings, onSave }: Props) {
   const [saving, setSaving] = useState(false);
   const [granting, setGranting] = useState(false);
   const selectedMouse = mice.find(({ id }) => id === draft.shortcutMouse);
+  const selectedSource = windows ? draft.audioOutput : draft.microphone;
 
   async function loadSources() {
     try {
-      setMicrophones(await backend.microphones());
+      setSources(await (windows ? backend.audioOutputs() : backend.microphones()));
       setSourceError("");
     } catch (error) {
       setSourceError(String(error));
@@ -39,7 +41,7 @@ export function SettingsPanel({ settings, onSave }: Props) {
     }
   }
 
-  useEffect(() => { void loadMice(); }, []);
+  useEffect(() => { if (!windows) void loadMice(); }, []);
 
   async function grantMouseRead(id: string) {
     setGranting(true);
@@ -79,9 +81,12 @@ export function SettingsPanel({ settings, onSave }: Props) {
       <div><p className="eyebrow">CONFIGURAÇÕES</p><h2 id="settings-title">Voz e áudio</h2></div>
     </header>
     <form className="panel settings-form" onSubmit={(event) => { event.preventDefault(); void save(); }}>
-      <BindingField label="Controle de voz do CS2" kind="voice" value={draft.voiceKey}
+      <BindingField windows={windows} label="Controle de voz do CS2" kind="voice" value={draft.voiceKey}
         onChange={(voiceKey) => setDraft({ ...draft, voiceKey })} />
-      <p className="hint">Capture o controle configurado no jogo. Na primeira autorização de teclado ou mouse, mantenha a opção de lembrar a seleção no GNOME.</p>
+      <p className="hint">Capture o controle configurado no jogo. {windows
+        ? "Use uma tecla ou Mouse1 a Mouse5."
+        : "Na primeira autorização de teclado ou mouse, mantenha a opção de lembrar a seleção no GNOME."}</p>
+      {!windows && <>
       <div className="source-field">
         <label>Mouse para atalhos globais
           <select value={draft.shortcutMouse ?? ""} onChange={(event) => setDraft({ ...draft, shortcutMouse: event.target.value || null })}>
@@ -102,6 +107,7 @@ export function SettingsPanel({ settings, onSave }: Props) {
         </div>
       </div>
       <p className="hint">Salve a seleção para capturar os botões laterais deste mouse. A leitura também permite atalhos fora da janela. O clique continua chegando ao programa em foco.</p>
+      </>}
       <div className="columns">
         <label>Atraso após abrir a voz (ms)
           <input required type="number" min="0" max="3000" step="1" value={Number.isNaN(draft.delayMs) ? "" : draft.delayMs}
@@ -113,18 +119,23 @@ export function SettingsPanel({ settings, onSave }: Props) {
         </label>
       </div>
       <div className="source-field">
-        <label>Microfone físico para misturar
-          <select value={draft.microphone ?? ""} onChange={(event) => setDraft({ ...draft, microphone: event.target.value || null })}>
-            <option value="">Desativado · somente os clipes</option>
-            {draft.microphone && !microphones.some(({ id }) => id === draft.microphone) &&
-              <option value={draft.microphone}>Microfone selecionado indisponível</option>}
-            {microphones.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
+        <label>{windows ? "Saída de áudio do cabo virtual" : "Microfone físico para misturar"}
+          <select value={selectedSource ?? ""} onChange={(event) => {
+            const source = event.target.value || null;
+            setDraft(windows ? { ...draft, audioOutput: source } : { ...draft, microphone: source });
+          }}>
+            <option value="">{windows ? "Selecione a saída do cabo virtual" : "Desativado · somente os clipes"}</option>
+            {selectedSource && !sources.some(({ id }) => id === selectedSource) &&
+              <option value={selectedSource}>{windows ? "Saída selecionada indisponível" : "Microfone selecionado indisponível"}</option>}
+            {sources.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
           </select>
         </label>
         <button className="secondary" type="button" onClick={() => void loadSources()}>Atualizar lista</button>
       </div>
       {sourceError && <p className="error" role="alert">{sourceError}</p>}
-      <p className="hint">No CS2, escolha <strong>JMicrofonator</strong> como entrada de voz. O tempo para voltar ao jogo só vale ao iniciar pelo botão da janela.</p>
+      <p className="hint">{windows
+        ? <>Escolha a saída de um cabo virtual já instalado (ex.: <strong>CABLE Input</strong>). No CS2, selecione a entrada de gravação correspondente (ex.: <strong>CABLE Output</strong>).</>
+        : <>No CS2, escolha <strong>JMicrofonator</strong> como entrada de voz.</>} O tempo para voltar ao jogo só vale ao iniciar pelo botão da janela.</p>
       <footer className="actions">
         <button className="primary" disabled={saving}>Salvar configurações</button>
         {result && <span role={failed ? "alert" : "status"} className={failed ? "error" : "hint"}>{result}</span>}

@@ -1,11 +1,18 @@
+#[cfg(target_os = "linux")]
+use crate::platform::linux::{
+    audio::{Audio, Microphone},
+    keyboard::{Input, VoicePermission},
+    mouse::{self, Mouse, MouseDevice},
+    shortcuts::{self, Event, Shortcut, Shortcuts},
+};
+#[cfg(target_os = "windows")]
+use crate::platform::windows::{
+    audio::{self, Audio},
+    keyboard::Input,
+    shortcuts::{self, Event, Shortcut, Shortcuts},
+};
 use crate::{
     library::{Catalog, Library, Settings},
-    platform::linux::{
-        audio::{Audio, Microphone},
-        keyboard::{Input, VoicePermission},
-        mouse::{self, Mouse, MouseDevice},
-        shortcuts::{self, Event, Shortcut, Shortcuts},
-    },
     playback::{Player, Status, VoiceSettings},
 };
 use anyhow::{Context, Result, ensure};
@@ -23,8 +30,11 @@ use tauri::{
     menu::{Menu, MenuItem},
     tray::TrayIconBuilder,
 };
-use tokio::sync::{Mutex, OnceCell, broadcast, oneshot};
+use tokio::sync::Mutex;
+#[cfg(target_os = "linux")]
+use tokio::sync::{OnceCell, broadcast, oneshot};
 
+#[cfg(target_os = "linux")]
 const APP_ID: &str = "io.github.jmicrofonator.JMicrofonator";
 
 #[derive(Clone, Default, Serialize)]
@@ -46,12 +56,14 @@ struct MouseStatus {
 
 enum Trigger {
     Window,
-    Portal(u64),
+    Global(u64),
+    #[cfg(target_os = "linux")]
     Mouse(u64),
 }
 
 #[derive(Serialize)]
 struct Snapshot {
+    windows: bool,
     catalog: Catalog,
     playback: Status,
     shortcuts: ShortcutStatus,
@@ -64,13 +76,17 @@ struct Service {
     library: Arc<StdMutex<Library>>,
     audio: Audio,
     player: Arc<Player>,
+    #[cfg(target_os = "linux")]
     voice_permission: VoicePermission,
     operations: Mutex<()>,
     shortcut_status: Mutex<ShortcutStatus>,
+    #[cfg(target_os = "linux")]
     portal: OnceCell<()>,
     registration: Mutex<Option<Shortcuts>>,
     mouse_status: Mutex<MouseStatus>,
+    #[cfg(target_os = "linux")]
     mouse_cancel: Mutex<Option<oneshot::Sender<()>>>,
+    #[cfg(target_os = "linux")]
     mouse_capture: broadcast::Sender<String>,
     audio_status: Mutex<Result<(), String>>,
     quitting: AtomicBool,
@@ -81,17 +97,34 @@ fn human(error: impl std::fmt::Display) -> String {
     format!("{error:#}")
 }
 
+fn keyboard_shortcut(trigger: &str) -> bool {
+    #[cfg(target_os = "linux")]
+    if Input::mouse(trigger).is_some() {
+        return false;
+    }
+    !trigger.is_empty()
+}
+
+fn same_shortcut(first: &str, normalized: &str) -> bool {
+    #[cfg(target_os = "linux")]
+    return shortcuts::normalize(first).is_ok_and(|trigger| trigger == normalized);
+    #[cfg(target_os = "windows")]
+    return shortcuts::same(first, normalized);
+}
+
 impl Service {
     fn catalog(&self) -> Catalog {
         self.library.lock().expect("catálogo").catalog.clone()
     }
 
+    #[cfg(target_os = "linux")]
     async fn registered(&self) -> Result<()> {
         self.portal.get_or_try_init(|| ashpd::register_host_app(APP_ID.try_into().expect("ID do app")))
             .await.context("Não foi possível identificar o JMicrofonator no portal. Confira o arquivo .desktop")?;
         Ok(())
     }
 
+    #[cfg(target_os = "linux")]
     async fn authorize_voice(&self, only_restore: bool) -> Result<()> {
         let input =
             Input::parse(&self.catalog().settings.voice_key).context("Controle de voz inválido")?;
@@ -108,12 +141,20 @@ impl Service {
         Ok(())
     }
 
+    #[cfg(target_os = "windows")]
+    async fn authorize_voice(&self, _only_restore: bool) -> Result<()> {
+        let input =
+            Input::parse(&self.catalog().settings.voice_key).context("Controle de voz inválido")?;
+        self.player.authorize(input, None, false).await
+    }
+
     async fn trigger(&self, selection: String, source: Trigger) -> Result<()> {
         let _operation = self.operations.lock().await;
         ensure!(
             !self.quitting.load(Ordering::Acquire),
             "O aplicativo está encerrando"
         );
+        #[cfg(target_os = "linux")]
         if let Trigger::Mouse(epoch) = source {
             let status = self.mouse_status.lock().await;
             if status.epoch != epoch || !status.buttons.contains(&selection) {
@@ -135,6 +176,7 @@ impl Service {
         let (clip, settings, path) = {
             let library = self.library.lock().expect("catálogo");
             let clip = library.catalog.clips.iter().find(|clip| match source {
+                #[cfg(target_os = "linux")]
                 Trigger::Mouse(_) => clip.shortcut == selection,
                 _ => clip.id == selection,
             });
@@ -154,7 +196,7 @@ impl Service {
         if shortcuts::conflicts(&clip.shortcut, voice) && !matches!(source, Trigger::Window) {
             return Ok(());
         }
-        if let Trigger::Portal(epoch) = source {
+        if let Trigger::Global(epoch) = source {
             let shortcuts = self.shortcut_status.lock().await;
             if shortcuts.epoch != epoch
                 || !shortcuts
@@ -163,6 +205,16 @@ impl Service {
                     .is_some_and(|label| !shortcuts::conflicts(label, voice))
             {
                 return Ok(());
+            }
+        }
+        #[cfg(target_os = "windows")]
+        {
+            ensure!(
+                settings.audio_output.is_some(),
+                "Selecione e salve a saída do cabo virtual em Configurações"
+            );
+            if let Err(error) = &*self.audio_status.lock().await {
+                anyhow::bail!("{error}");
             }
         }
         self.player
@@ -187,7 +239,7 @@ impl Service {
         let mut entries = Vec::new();
         let mut invalid = Vec::new();
         for clip in self.catalog().clips {
-            if clip.shortcut.is_empty() || Input::mouse(&clip.shortcut).is_some() {
+            if !keyboard_shortcut(&clip.shortcut) {
                 continue;
             }
             match shortcuts::normalize(&clip.shortcut) {
@@ -222,6 +274,7 @@ impl Service {
             if !service.current(epoch).await {
                 return;
             }
+            #[cfg(target_os = "linux")]
             if let Some(previous) = registration.as_ref() {
                 if let Err(error) = previous.close().await {
                     service
@@ -238,17 +291,22 @@ impl Service {
                 }
                 *registration = None;
             }
+            #[cfg(target_os = "windows")]
+            drop(registration.take());
             if entries.is_empty() {
                 service
                     .update_shortcuts(epoch, "idle", BTreeMap::new(), warning)
                     .await;
                 return;
             }
+            #[cfg(target_os = "linux")]
             let result = async {
                 service.registered().await?;
                 Shortcuts::register(&entries).await
             }
             .await;
+            #[cfg(target_os = "windows")]
+            let result = Shortcuts::register(entries).await;
             match result {
                 Err(error) => {
                     service
@@ -257,9 +315,23 @@ impl Service {
                 }
                 Ok((session, mut events)) => {
                     if !service.current(epoch).await {
+                        #[cfg(target_os = "linux")]
                         let _ = session.close().await;
                         return;
                     }
+                    #[cfg(target_os = "windows")]
+                    let warning = if session.refused.is_empty() {
+                        warning
+                    } else {
+                        let refused = format!(
+                            "O Windows recusou os atalhos de: {}. Escolha combinações livres.",
+                            session.refused.join(", ")
+                        );
+                        Some(warning.map_or_else(
+                            || refused.clone(),
+                            |message| format!("{message} {refused}"),
+                        ))
+                    };
                     service
                         .update_shortcuts(epoch, "ready", session.accepted.clone(), warning.clone())
                         .await;
@@ -273,16 +345,18 @@ impl Service {
                             Event::Press(id) => {
                                 service.verify_shortcut(epoch, &id).await;
                                 if let Err(error) =
-                                    service.trigger(id, Trigger::Portal(epoch)).await
+                                    service.trigger(id, Trigger::Global(epoch)).await
                                 {
                                     let _ = service.app.emit("notice", human(error));
                                 }
                             }
+                            #[cfg(target_os = "linux")]
                             Event::Changed(assigned) => {
                                 service
                                     .update_shortcuts(epoch, "ready", assigned, warning.clone())
                                     .await
                             }
+                            #[cfg(target_os = "linux")]
                             Event::Closed => {
                                 // Release the dead handle so the next registration can retry.
                                 let mut registration = service.registration.lock().await;
@@ -336,6 +410,7 @@ impl Service {
         }
     }
 
+    #[cfg(target_os = "linux")]
     async fn refresh_mouse(self: &Arc<Self>, device: Option<String>) {
         let mut cancel = self.mouse_cancel.lock().await;
         if let Some(stop) = cancel.take() {
@@ -400,8 +475,11 @@ impl Service {
         }
     }
 
-    async fn set_audio(&self, microphone: Option<String>) -> Result<()> {
-        let result = self.audio.set_microphone(microphone).await;
+    async fn set_audio(&self, selection: Option<String>) -> Result<()> {
+        #[cfg(target_os = "linux")]
+        let result = self.audio.set_microphone(selection).await;
+        #[cfg(target_os = "windows")]
+        let result = self.audio.set_output(selection).await;
         let status = result.as_ref().map(|_| ()).map_err(human);
         *self.audio_status.lock().await = status.clone();
         let _ = self.app.emit("audio-status", status);
@@ -414,13 +492,17 @@ impl Service {
         }
         let service = self.clone();
         tauri::async_runtime::spawn(async move {
+            #[cfg(target_os = "linux")]
             if let Some(stop) = service.mouse_cancel.lock().await.take() {
                 let _ = stop.send(());
             }
             service.player.shutdown().await;
             if let Ok(mut registration) = service.registration.try_lock() {
                 if let Some(session) = registration.take() {
+                    #[cfg(target_os = "linux")]
                     let _ = session.close().await;
+                    #[cfg(target_os = "windows")]
+                    drop(session);
                 }
             }
             service.exit_ready.store(true, Ordering::Release);
@@ -434,6 +516,7 @@ type Backend<'a> = State<'a, Arc<Service>>;
 #[tauri::command]
 async fn snapshot(service: Backend<'_>) -> Result<Snapshot, String> {
     Ok(Snapshot {
+        windows: cfg!(target_os = "windows"),
         catalog: service.catalog(),
         playback: service.player.snapshot().await,
         shortcuts: service.shortcut_status.lock().await.clone(),
@@ -487,10 +570,10 @@ async fn update_clip(
                 "O controle de voz não pode ser usado nos atalhos"
             );
             ensure!(
-                !catalog.clips.iter().any(|clip| clip.id != id
-                    && shortcuts::normalize(&clip.shortcut)
-                        .as_ref()
-                        .is_ok_and(|trigger| trigger == &normalized)),
+                !catalog
+                    .clips
+                    .iter()
+                    .any(|clip| clip.id != id && same_shortcut(&clip.shortcut, &normalized)),
                 "Este atalho já pertence a outro clipe"
             );
             normalized
@@ -500,8 +583,7 @@ async fn update_clip(
             .iter_mut()
             .find(|clip| clip.id == id)
             .context("Clipe não encontrado")?;
-        let rebind = (!clip.shortcut.is_empty() && Input::mouse(&clip.shortcut).is_none())
-            || (!shortcut.is_empty() && Input::mouse(&shortcut).is_none());
+        let rebind = keyboard_shortcut(&clip.shortcut) || keyboard_shortcut(&shortcut);
         let rebind = rebind && (shortcut != clip.shortcut || name != clip.name);
         clip.name = name.into();
         clip.volume = volume;
@@ -532,14 +614,28 @@ async fn update_clip(
 async fn update_settings(service: Backend<'_>, mut settings: Settings) -> Result<Catalog, String> {
     async {
         let _operation = service.operations.lock().await;
-        let key = Input::parse(&settings.voice_key)
-            .context("Controle de voz inválido; capture uma tecla ou use KEY_* / Mouse1–Mouse8")?;
-        settings.voice_key = key.name();
+        let key = Input::parse(&settings.voice_key).context(if cfg!(target_os = "windows") {
+            "Controle de voz inválido; capture uma tecla compatível ou use Mouse1–Mouse5"
+        } else {
+            "Controle de voz inválido; capture uma tecla ou use KEY_* / Mouse1–Mouse8"
+        })?;
+        #[cfg(target_os = "linux")]
+        {
+            settings.voice_key = key.name();
+        }
+        #[cfg(target_os = "windows")]
+        {
+            settings.voice_key = match key {
+                Input::Mouse(button) => format!("Mouse{button}"),
+                Input::Key(_) => settings.voice_key.trim().to_ascii_uppercase(),
+            };
+        }
         ensure!(
             settings.delay_ms <= 3000 && settings.focus_ms <= 8000,
             "Atraso ou contagem fora do intervalo"
         );
         let current = service.catalog();
+        #[cfg(target_os = "linux")]
         if let Some(id) = &settings.shortcut_mouse {
             ensure!(
                 current.settings.shortcut_mouse.as_ref() == Some(id)
@@ -565,31 +661,49 @@ async fn update_settings(service: Backend<'_>, mut settings: Settings) -> Result
         if previous_input != Some(key) {
             service.player.stop().await?;
         }
-        if current.settings.microphone != settings.microphone
-            || service.audio_status.lock().await.is_err()
-        {
-            service.set_audio(settings.microphone.clone()).await?;
+        #[cfg(target_os = "linux")]
+        let (previous_audio, new_audio) = (&current.settings.microphone, &settings.microphone);
+        #[cfg(target_os = "windows")]
+        let (previous_audio, new_audio) = (&current.settings.audio_output, &settings.audio_output);
+        if previous_audio != new_audio || service.audio_status.lock().await.is_err() {
+            #[cfg(target_os = "windows")]
+            service.player.stop().await?;
+            if let Err(error) = service.set_audio(new_audio.clone()).await {
+                #[cfg(target_os = "windows")]
+                let _ = service.set_audio(previous_audio.clone()).await;
+                return Err(error);
+            }
         }
-        let (catalog, result, effective_mic) = {
+        let (catalog, result, effective_audio) = {
             let mut library = service.library.lock().expect("catálogo");
             let mut catalog = library.catalog.clone();
             catalog.settings = settings;
             let result = library.save(catalog.clone());
-            (catalog, result, library.catalog.settings.microphone.clone())
+            #[cfg(target_os = "linux")]
+            let effective_audio = &library.catalog.settings.microphone;
+            #[cfg(target_os = "windows")]
+            let effective_audio = &library.catalog.settings.audio_output;
+            (catalog, result, effective_audio.clone())
         };
         if let Err(error) = result {
-            let _ = service.set_audio(effective_mic).await;
+            let _ = service.set_audio(effective_audio).await;
             return Err(error);
         }
         if previous_input.is_some_and(|previous| previous.device() != key.device()) {
             service.player.reset_permission().await;
-            let service = Arc::clone(service.inner());
-            tauri::async_runtime::spawn(async move {
-                if let Err(error) = service.authorize_voice(true).await {
-                    let _ = service.app.emit("notice", human(error));
-                }
-            });
+            #[cfg(target_os = "linux")]
+            {
+                let service = Arc::clone(service.inner());
+                tauri::async_runtime::spawn(async move {
+                    if let Err(error) = service.authorize_voice(true).await {
+                        let _ = service.app.emit("notice", human(error));
+                    }
+                });
+            }
         }
+        #[cfg(target_os = "windows")]
+        service.authorize_voice(false).await?;
+        #[cfg(target_os = "linux")]
         if current.settings.shortcut_mouse != catalog.settings.shortcut_mouse {
             service
                 .refresh_mouse(catalog.settings.shortcut_mouse.clone())
@@ -627,10 +741,7 @@ async fn remove_clip(service: Backend<'_>, id: String) -> Result<Catalog, String
                     );
                 }
             }
-            (
-                catalog,
-                !removed.shortcut.is_empty() && Input::mouse(&removed.shortcut).is_none(),
-            )
+            (catalog, keyboard_shortcut(&removed.shortcut))
         };
         if rebind {
             service.refresh_shortcuts().await;
@@ -654,6 +765,8 @@ async fn stop(service: Backend<'_>) -> Result<(), String> {
 
 #[tauri::command]
 async fn authorize_keyboard(service: Backend<'_>) -> Result<(), String> {
+    #[cfg(target_os = "windows")]
+    let _operation = service.operations.lock().await;
     service.authorize_voice(false).await.map_err(human)
 }
 
@@ -664,16 +777,46 @@ async fn register_shortcuts(service: Backend<'_>) -> Result<(), String> {
     Ok(())
 }
 
+#[cfg(target_os = "linux")]
 #[tauri::command]
 async fn microphones(service: Backend<'_>) -> Result<Vec<Microphone>, String> {
     service.audio.sources().await.map_err(human)
 }
 
+#[cfg(target_os = "windows")]
+#[derive(Serialize)]
+struct AudioOutput {
+    id: String,
+    label: String,
+}
+
+#[cfg(target_os = "windows")]
+#[tauri::command]
+async fn audio_outputs() -> Result<Vec<AudioOutput>, String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        audio::outputs()
+            .map(|outputs| {
+                outputs
+                    .into_iter()
+                    .map(|(id, label)| AudioOutput {
+                        id: id.to_string(),
+                        label,
+                    })
+                    .collect()
+            })
+            .map_err(human)
+    })
+    .await
+    .map_err(human)?
+}
+
+#[cfg(target_os = "linux")]
 #[tauri::command]
 fn mice() -> Vec<MouseDevice> {
     mouse::devices()
 }
 
+#[cfg(target_os = "linux")]
 #[tauri::command]
 async fn reconnect_mouse(service: Backend<'_>) -> Result<(), String> {
     let _operation = service.operations.lock().await;
@@ -683,6 +826,7 @@ async fn reconnect_mouse(service: Backend<'_>) -> Result<(), String> {
     Ok(())
 }
 
+#[cfg(target_os = "linux")]
 #[tauri::command]
 async fn grant_mouse_read(service: Backend<'_>, id: String) -> Result<(), String> {
     let path = id.clone();
@@ -697,6 +841,7 @@ async fn grant_mouse_read(service: Backend<'_>, id: String) -> Result<(), String
     Ok(())
 }
 
+#[cfg(target_os = "linux")]
 #[tauri::command]
 async fn capture_mouse_button(service: Backend<'_>) -> Result<Option<String>, String> {
     let mut clicks = service.mouse_capture.subscribe();
@@ -730,17 +875,27 @@ pub fn run() {
             stop,
             authorize_keyboard,
             register_shortcuts,
+            #[cfg(target_os = "windows")]
+            audio_outputs,
+            #[cfg(target_os = "linux")]
             microphones,
+            #[cfg(target_os = "linux")]
             mice,
+            #[cfg(target_os = "linux")]
             reconnect_mouse,
+            #[cfg(target_os = "linux")]
             grant_mouse_read,
+            #[cfg(target_os = "linux")]
             capture_mouse_button,
             quit,
         ])
         .setup(|app| {
             let data_dir = app.path().app_data_dir()?;
             let library = Library::open(data_dir.clone())?;
+            #[cfg(target_os = "linux")]
             let audio = Audio::spawn()?;
+            #[cfg(target_os = "windows")]
+            let audio = Audio::unconfigured()?;
             let handle = app.handle().clone();
             let events = handle.clone();
             let player = tauri::async_runtime::block_on(async {
@@ -753,16 +908,20 @@ pub fn run() {
                 library: Arc::new(StdMutex::new(library)),
                 audio,
                 player,
+                #[cfg(target_os = "linux")]
                 voice_permission: VoicePermission::new(data_dir),
                 operations: Mutex::new(()),
                 shortcut_status: Mutex::new(ShortcutStatus {
                     phase: "idle",
                     ..Default::default()
                 }),
+                #[cfg(target_os = "linux")]
                 portal: OnceCell::new(),
                 registration: Mutex::new(None),
                 mouse_status: Mutex::new(MouseStatus::default()),
+                #[cfg(target_os = "linux")]
                 mouse_cancel: Mutex::new(None),
+                #[cfg(target_os = "linux")]
                 mouse_capture: broadcast::channel(8).0,
                 audio_status: Mutex::new(Ok(())),
                 quitting: AtomicBool::new(false),
@@ -789,20 +948,31 @@ pub fn run() {
             let startup = service.clone();
             tauri::async_runtime::spawn(async move {
                 let _operation = startup.operations.lock().await;
-                let _ = startup
-                    .set_audio(startup.catalog().settings.microphone)
-                    .await;
+                let settings = startup.catalog().settings;
+                #[cfg(target_os = "linux")]
+                let _ = startup.set_audio(settings.microphone).await;
+                #[cfg(target_os = "windows")]
+                {
+                    let _ = startup.set_audio(settings.audio_output).await;
+                    if let Err(error) = startup.authorize_voice(false).await {
+                        let _ = startup.app.emit("notice", human(error));
+                    }
+                }
                 startup.refresh_shortcuts().await;
+                #[cfg(target_os = "linux")]
                 startup
                     .refresh_mouse(startup.catalog().settings.shortcut_mouse)
                     .await;
             });
+            #[cfg(target_os = "linux")]
             let voice_startup = service.clone();
+            #[cfg(target_os = "linux")]
             tauri::async_runtime::spawn(async move {
                 if let Err(error) = voice_startup.authorize_voice(true).await {
                     let _ = voice_startup.app.emit("notice", human(error));
                 }
             });
+            #[cfg(target_os = "linux")]
             tauri::async_runtime::spawn(async move {
                 use tokio::signal::unix::{SignalKind, signal};
                 if let (Ok(mut term), Ok(mut interrupt)) = (

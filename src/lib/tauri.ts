@@ -14,6 +14,7 @@ export interface Settings {
   focusMs: number;
   microphone: string | null;
   shortcutMouse: string | null;
+  audioOutput?: string | null;
 }
 
 export interface Catalog {
@@ -56,6 +57,7 @@ export interface MouseDevice {
 }
 
 export interface Snapshot {
+  windows: boolean;
   catalog: Catalog;
   playback: Playback;
   shortcuts: Shortcuts;
@@ -82,6 +84,7 @@ export const backend = {
   authorizeKeyboard: () => invoke<void>("authorize_keyboard"),
   registerShortcuts: () => invoke<void>("register_shortcuts"),
   microphones: () => invoke<Microphone[]>("microphones"),
+  audioOutputs: () => invoke<Microphone[]>("audio_outputs"),
   mice: () => invoke<MouseDevice[]>("mice"),
   reconnectMouse: () => invoke<void>("reconnect_mouse"),
   grantMouseRead: (id: string) => invoke<void>("grant_mouse_read", { id }),

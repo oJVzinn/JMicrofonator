@@ -34,12 +34,17 @@ pub fn outputs() -> Result<Vec<(DeviceId, String)>> {
 
 fn endpoint(id: &DeviceId) -> Result<Device> {
     let host = cpal::host_from_id(cpal::HostId::Wasapi)?;
-    host.device_by_id(id).filter(DeviceTrait::supports_output)
-        .context("A saída WASAPI selecionada está indisponível. Use --listar-saidas para conferir o identificador")
+    host.device_by_id(id)
+        .filter(DeviceTrait::supports_output)
+        .context(
+            "A saída WASAPI selecionada está indisponível. Confira se o dispositivo está ativo",
+        )
 }
 
 enum Command {
     Play(u64, PathBuf, f32, oneshot::Sender<Result<()>>),
+    #[cfg(feature = "desktop")]
+    SetOutput(Option<DeviceId>, oneshot::Sender<Result<()>>),
     Stop(oneshot::Sender<Result<()>>),
     Shutdown(oneshot::Sender<()>),
 }
@@ -53,6 +58,15 @@ pub struct Audio {
 impl Audio {
     pub fn spawn(id: DeviceId) -> Result<Self> {
         endpoint(&id)?;
+        Self::start(Some(id))
+    }
+
+    #[cfg(feature = "desktop")]
+    pub fn unconfigured() -> Result<Self> {
+        Self::start(None)
+    }
+
+    fn start(id: Option<DeviceId>) -> Result<Self> {
         let (commands, receiver) = mpsc::channel();
         let (errors, error_rx) = async_mpsc::unbounded_channel();
         thread::Builder::new()
@@ -80,6 +94,12 @@ impl Audio {
             .await
     }
 
+    #[cfg(feature = "desktop")]
+    pub async fn set_output(&self, id: Option<String>) -> Result<()> {
+        let id = id.as_deref().map(str::parse).transpose()?;
+        self.request(|reply| Command::SetOutput(id, reply)).await
+    }
+
     pub async fn stop(&self) -> Result<()> {
         self.request(Command::Stop).await
     }
@@ -96,16 +116,31 @@ impl Audio {
     }
 }
 
-fn worker(id: DeviceId, requests: mpsc::Receiver<Command>, errors: PlaybackErrors) {
+fn worker(
+    #[allow(unused_mut)] mut id: Option<DeviceId>,
+    requests: mpsc::Receiver<Command>,
+    errors: PlaybackErrors,
+) {
     let mut active = None;
     loop {
         match requests.recv_timeout(TICK) {
             Ok(Command::Play(run, path, volume, reply)) => {
                 drop(active.take());
-                let output = endpoint(&id)
+                let output = id
+                    .as_ref()
+                    .context("Selecione uma saída de áudio virtual em Configurações")
+                    .and_then(endpoint)
                     .and_then(|device| Output::start(&device, run, path, volume, errors.clone()));
                 let result = output.map(|output| {
                     active = Some(output);
+                });
+                let _ = reply.send(result);
+            }
+            #[cfg(feature = "desktop")]
+            Ok(Command::SetOutput(selected, reply)) => {
+                let result = selected.as_ref().map(endpoint).transpose().map(|_| {
+                    drop(active.take());
+                    id = selected;
                 });
                 let _ = reply.send(result);
             }

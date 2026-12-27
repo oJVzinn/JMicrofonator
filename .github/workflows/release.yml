@@ -14,7 +14,7 @@ defaults:
     shell: bash
 
 concurrency:
-  group: linux-release-${{ github.ref }}
+  group: release-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -97,14 +97,19 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-  windows-prototype:
-    name: Compilar protótipo Windows (x64)
+  windows:
+    name: Compilar e empacotar Windows (x64)
     runs-on: windows-2025
-    timeout-minutes: 25
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+          cache: npm
 
       - name: Conferir versão da tag
         if: github.event_name == 'push'
@@ -115,8 +120,11 @@ jobs:
             exit 1
           fi
 
-      - name: Instalar Rust
-        run: rustup toolchain install 1.101.0 --profile minimal
+      - name: Instalar dependências
+        run: |
+          rustup toolchain install 1.101.0 --profile minimal
+          rustup override set 1.101.0
+          npm ci
 
       - name: Testar o backend Windows
         run: cargo +1.101.0 test --locked --manifest-path src-tauri/Cargo.toml --no-default-features --lib
@@ -124,17 +132,25 @@ jobs:
       - name: Compilar o protótipo Windows x64
         run: cargo +1.101.0 build --locked --manifest-path src-tauri/Cargo.toml --release --no-default-features --example prototipo_windows
 
+      - name: Gerar instalador gráfico
+        run: npm run tauri build -- --ci --bundles nsis -- --locked
+
+      - name: Reunir os executáveis
+        run: |
+          mkdir release-assets
+          cp src-tauri/target/release/bundle/nsis/*-setup.exe src-tauri/target/release/examples/prototipo_windows.exe release-assets/
+
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: jmicrofonator-windows-x64
-          path: src-tauri/target/release/examples/prototipo_windows.exe
+          path: release-assets/
           if-no-files-found: error
           retention-days: 14
 
   publish:
     name: Publicar GitHub Release
     if: github.event_name == 'push' && github.ref_type == 'tag'
-    needs: [package, windows-prototype]
+    needs: [package, windows]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -157,7 +173,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           sha256sum --check SHA256SUMS
-          sha256sum -- *.deb *.rpm *.pkg.tar.zst *.AppImage prototipo_windows.exe > SHA256SUMS
+          sha256sum -- *.deb *.rpm *.pkg.tar.zst *.AppImage *-setup.exe prototipo_windows.exe > SHA256SUMS
           sha256sum --check SHA256SUMS
           if draft=$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq .isDraft); then
             if [[ "$draft" != true ]]; then
@@ -167,5 +183,5 @@ jobs:
           else
             gh release create "$GITHUB_REF_NAME" --verify-tag --draft --generate-notes
           fi
-          gh release upload "$GITHUB_REF_NAME" --clobber *.deb *.rpm *.pkg.tar.zst *.AppImage prototipo_windows.exe SHA256SUMS
+          gh release upload "$GITHUB_REF_NAME" --clobber *.deb *.rpm *.pkg.tar.zst *.AppImage *-setup.exe prototipo_windows.exe SHA256SUMS
           gh release edit "$GITHUB_REF_NAME" --draft=false

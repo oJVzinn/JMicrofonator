@@ -1,9 +1,14 @@
-#[cfg(target_os = "linux")]
+#![cfg_attr(
+    all(target_os = "windows", not(debug_assertions)),
+    windows_subsystem = "windows"
+)]
+
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 fn main() {
     jmicrofonator::run();
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", target_os = "windows")))]
 fn main() {
-    eprintln!("A interface desktop ainda é exclusiva do Linux. No Windows, use prototipo_windows.");
+    eprintln!("A interface desktop está disponível no Linux e no Windows.");
 }

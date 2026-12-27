@@ -57,11 +57,13 @@ function voiceKey(code: string) {
   return name ? `KEY_${name}` : null;
 }
 
-function shortcut(event: KeyboardEvent) {
+function shortcut(event: KeyboardEvent, windows: boolean) {
   const number = /^Numpad([0-9])$/.exec(event.code)?.[1];
   const physicalLetter = /^Key([A-Z])$/.exec(event.code)?.[1];
   const unicode = Array.from(event.key).length === 1 && event.key.codePointAt(0);
-  const symbol = keypadSymbols[event.code] ?? (number === undefined ? undefined : `KP_${number}`)
+  const symbol = windows
+    ? (/^[a-z0-9]$/i.test(event.key) && number === undefined ? event.key.toUpperCase() : voiceKey(event.code)?.slice(4))
+    : keypadSymbols[event.code] ?? (number === undefined ? undefined : `KP_${number}`)
     ?? shortcutNames[event.key]
     ?? (event.key === "+" ? "plus" : undefined)
     ?? (unicode && unicode > 31 ? event.key : undefined)
@@ -77,13 +79,14 @@ function shortcut(event: KeyboardEvent) {
 }
 
 interface Props {
+  windows: boolean;
   label: string;
   kind: "voice" | "shortcut";
   value: string;
   onChange: (value: string) => void;
 }
 
-export function BindingField({ label, kind, value, onChange }: Props) {
+export function BindingField({ windows, label, kind, value, onChange }: Props) {
   const [capturing, setCapturing] = useState(false);
   const [error, setError] = useState("");
   const box = useRef<HTMLDivElement>(null);
@@ -91,6 +94,7 @@ export function BindingField({ label, kind, value, onChange }: Props) {
   const modifier = useRef("");
   const armed = useRef(false);
   const captureVersion = useRef(0);
+  const keyboardOnly = windows && kind === "shortcut";
 
   useEffect(() => { if (capturing) box.current?.focus(); }, [capturing]);
   useEffect(() => () => { armed.current = false; }, []);
@@ -114,7 +118,7 @@ export function BindingField({ label, kind, value, onChange }: Props) {
     armed.current = true;
     setError("");
     setCapturing(true);
-    void backend.captureMouseButton().then(
+    if (!windows) void backend.captureMouseButton().then(
       (button) => { if (button && captureVersion.current === version) finish(button); },
       (error) => { if (armed.current && captureVersion.current === version) setError(String(error)); },
     );
@@ -123,7 +127,7 @@ export function BindingField({ label, kind, value, onChange }: Props) {
   return <div className="binding-field">
     <div className="source-field">
       <label>{label}
-        <input value={value} placeholder={kind === "voice" ? "KEY_V ou Mouse4" : "CTRL+SHIFT+F8 ou Mouse4"}
+        <input value={value} placeholder={kind === "voice" ? "KEY_V ou Mouse4" : keyboardOnly ? "CTRL+SHIFT+F8" : "CTRL+SHIFT+F8 ou Mouse4"}
           onChange={(event) => onChange(event.target.value)} />
       </label>
       <button className="secondary" ref={captureButton} type="button" onClick={startCapture}>Capturar</button>
@@ -136,7 +140,8 @@ export function BindingField({ label, kind, value, onChange }: Props) {
         if (event.pointerType !== "mouse") return;
         event.preventDefault();
         const mouse = [1, 3, 2, 4, 5, 6, 7, 8][event.button];
-        if (mouse) finish(`Mouse${mouse}`);
+        if (keyboardOnly) setError("No Windows, use o teclado para atalhos globais.");
+        else if (mouse && (!windows || mouse <= 5)) finish(`Mouse${mouse}`);
       }}
       onKeyDown={(event) => {
         event.preventDefault();
@@ -147,12 +152,16 @@ export function BindingField({ label, kind, value, onChange }: Props) {
           return;
         }
         modifier.current = "";
-        finish(kind === "voice" ? voiceKey(event.code) : shortcut(event));
+        finish(kind === "voice" ? voiceKey(event.code) : shortcut(event, windows));
       }}
       onKeyUp={(event) => {
-        if (kind === "shortcut" && modifier.current === event.code) finish(modifiers[event.code]);
+        if (kind === "shortcut" && modifier.current === event.code) {
+          if (windows) setError("Combine o modificador com outra tecla.");
+          else finish(modifiers[event.code]);
+        }
       }}
-    >Pressione uma tecla ou botão lateral. Para capturar o esquerdo, direito ou o clique da roda, clique nesta área.</div>}
+    >{keyboardOnly ? "Pressione uma tecla ou combinação de teclas." :
+      "Pressione uma tecla ou botão lateral. Para capturar o esquerdo, direito ou o clique da roda, clique nesta área."}</div>}
     {error && <p className="hint" role="status">{error}</p>}
   </div>;
 }
