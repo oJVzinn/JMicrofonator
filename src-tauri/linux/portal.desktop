@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=JMicrofonator
+Exec=io.github.jmicrofonator.JMicrofonator
+Icon=io.github.jmicrofonator.JMicrofonator
+NoDisplay=true
