@@ -2,8 +2,13 @@ name: Protótipo Windows
 
 on:
   workflow_dispatch:
+  pull_request:
+    paths:
+      - ".github/workflows/windows-port.yml"
+      - "src-tauri/**"
   push:
     branches:
+      - master
       - port/windows
     paths:
       - ".github/workflows/windows-port.yml"

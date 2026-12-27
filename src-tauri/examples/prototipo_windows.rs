@@ -53,7 +53,7 @@ async fn main() -> Result<()> {
     let audio = Audio::spawn(id)?;
     let (hotkey, mut events) = Hotkey::register(&accelerator, input)?;
     let player = Player::new(audio, |state| eprintln!("{state:?}"));
-    if let Err(error) = player.authorize(input).await {
+    if let Err(error) = player.authorize(input, None, false).await {
         player.shutdown().await;
         return Err(error);
     }

@@ -209,13 +209,16 @@ impl Player {
                 Ok(())
             }
             Err(error) => {
-                if token.is_some()
-                    && error
-                        .downcast_ref::<ashpd::Error>()
-                        .is_some_and(|error| matches!(error, ashpd::Error::Response(_)))
-                    && let Some(store) = remembered
+                #[cfg(target_os = "linux")]
                 {
-                    let _ = store.replace(input, None);
+                    if token.is_some()
+                        && error
+                            .downcast_ref::<ashpd::Error>()
+                            .is_some_and(|error| matches!(error, ashpd::Error::Response(_)))
+                        && let Some(store) = remembered
+                    {
+                        let _ = store.replace(input, None);
+                    }
                 }
                 state.permission = "required";
                 state.message = Some(format!(

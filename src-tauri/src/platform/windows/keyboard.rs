@@ -69,13 +69,30 @@ impl Input {
     }
 }
 
+pub struct VoicePermission;
+
+impl VoicePermission {
+    pub fn restore(&self, _input: Input) -> Result<Option<String>> {
+        Ok(None)
+    }
+
+    pub fn replace(&self, _input: Input, _token: Option<&str>) -> Result<()> {
+        Ok(())
+    }
+}
+
 pub struct Keyboard(Device);
 
 impl Keyboard {
-    pub async fn open(device: Device, _on_closed: impl FnOnce() + Send + 'static) -> Result<Self> {
+    pub async fn open(
+        device: Device,
+        _restore_token: Option<&str>,
+        _persist: bool,
+        _on_closed: impl FnOnce() + Send + 'static,
+    ) -> Result<(Self, Option<String>)> {
         // The Windows prototype is explicitly started by the user. SendInput is
         // scoped to the current interactive desktop and does not require a portal.
-        Ok(Self(device))
+        Ok((Self(device), None))
     }
 
     pub fn supports(&self, input: Input) -> bool {
