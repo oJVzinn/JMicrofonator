@@ -53,7 +53,11 @@ async fn main() -> Result<()> {
     };
     let player = Player::new(audio, |state| eprintln!("{state:?}"));
     if let Err(error) = player
-        .authorize(jmicrofonator::platform::linux::keyboard::Input::parse("V").unwrap())
+        .authorize(
+            jmicrofonator::platform::linux::keyboard::Input::parse("V").unwrap(),
+            None,
+            false,
+        )
         .await
     {
         player.shutdown().await;

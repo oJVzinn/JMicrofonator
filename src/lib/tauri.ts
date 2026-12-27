@@ -51,6 +51,8 @@ export interface MouseStatus {
 export interface MouseDevice {
   id: string;
   available: boolean;
+  persistent: boolean;
+  persistenceAvailable: boolean;
 }
 
 export interface Snapshot {

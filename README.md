@@ -36,18 +36,18 @@ EOF
 "$app"
 ```
 
-No AppImage, a autorização de leitura do mouse continua usando `pkexec` e `setfacl` do sistema. Se a distribuição não usa FUSE, execute com `APPIMAGE_EXTRACT_AND_RUN=1 "$app"`.
+No AppImage, a autorização de leitura do mouse usa `pkexec` e `setfacl` do sistema e vale até desconectar ou reiniciar. Use um pacote nativo para instalar o auxiliar que permite salvar essa autorização. Se a distribuição não usa FUSE, execute com `APPIMAGE_EXTRACT_AND_RUN=1 "$app"`.
 
 ### Configurar o app e o CS2
 
 Se você compilou o `.deb` localmente, instale-o a partir da raiz do projeto:
 
 ```sh
-sudo apt install ./src-tauri/target/release/bundle/deb/JMicrofonator_0.1.2_amd64.deb
+sudo apt install ./src-tauri/target/release/bundle/deb/JMicrofonator_0.1.3_amd64.deb
 ```
 
 1. Abra o **JMicrofonator** antes do CS2. Em **Configurações → Controle de voz do CS2**, clique em **Capturar** e pressione a mesma tecla física ou botão que você usa para falar no jogo. Por padrão, o app usa **V**, espera **150 ms** depois de pressioná-la e dá **2 s** para voltar ao jogo ao tocar pela janela.
-2. Clique em **Autorizar teclado** ou **Autorizar mouse**, conforme o controle de voz escolhido, e confirme no GNOME. Se o GNOME encerrar a sessão ou você trocar o tipo do controle de voz, autorize novamente.
+2. Clique em **Autorizar teclado** ou **Autorizar mouse**, conforme o controle de voz escolhido, e mantenha marcada a opção de lembrar a seleção no GNOME. O app restaura a autorização ao abrir, quando o portal permite. Teclado e mouse têm autorizações separadas. Se você revogar a permissão ou o desktop não a restaurar, autorize novamente.
 3. Importe um WAV, MP3, FLAC ou Ogg Vorbis. Em **Editar**, ajuste o volume e capture ou digite um atalho, como `CTRL+SHIFT+F8` ou `Mouse4`. O GNOME decide quais atalhos de teclado ficam disponíveis. O app mostra a atribuição retornada e aguarda o primeiro disparo para confirmá-la. `Ctrl+Alt+F1` a `F12` ficam bloqueados porque trocam de terminal no GNOME.
 4. No CS2, abra **Configurações → Áudio → Dispositivo de entrada de voz** e selecione **JMicrofonator**. Configure o modo de voz para pressionar para falar e confira a tecla em **Teclado/Mouse → Comunicação**. Se a entrada não aparecer, deixe o app aberto e reinicie o jogo para que ele releia a lista de dispositivos.
 5. Com o CS2 em foco, toque no atalho. Toque novamente para parar. Outro atalho troca o clipe sem fechar a voz. Pelo botão da janela, volte ao jogo antes do fim da contagem.
@@ -62,7 +62,11 @@ Os clipes são copiados para `${XDG_DATA_HOME:-$HOME/.local/share}/io.github.jmi
 - **Atalhos de teclado:** a captura usa nomes XKB para distinguir setas, teclado numérico, pontuação, teclas multimídia e modificadores. Se uma tecla não chegar à janela, digite o nome XKB (por exemplo, `KP_Enter` ou `XF86AudioMute`). O GNOME ainda pode recusar ou reservar a combinação.
 - **Botões do mouse:** `Mouse1` é o esquerdo, `Mouse2` é o direito, `Mouse3` é o clique da roda, `Mouse4` e `Mouse5` são os laterais, e `Mouse6` a `Mouse8` são os botões adicionais que o dispositivo expõe como botões de mouse. Girar a roda não equivale a um botão mantido pressionado.
 
-Para **usar o mouse como atalho global de clipe** ou capturar botões laterais, selecione-o em **Configurações → Mouse para atalhos globais** e salve. O Wayland não oferece botões do mouse pelo portal `GlobalShortcuts`; o JMicrofonator lê apenas os botões do dispositivo selecionado, sem interceptar o clique nem monitorar o teclado. Dentro da janela do app, esses botões não disparam clipes. Se o mouse estiver marcado **sem permissão de leitura**, clique em **Permitir leitura** e confirme no Ubuntu. Esse acesso vale só para o dispositivo escolhido. Se preferir conceder pelo terminal, rode o comando abaixo e clique em **Reconectar mouse** no app:
+Para **usar o mouse como atalho global de clipe** ou capturar botões laterais, selecione-o em **Configurações → Mouse para atalhos globais** e salve. O Wayland não oferece botões do mouse pelo portal `GlobalShortcuts`; o JMicrofonator lê apenas os botões do dispositivo selecionado, sem interceptar o clique nem monitorar o teclado. Dentro da janela do app, esses botões não disparam clipes.
+
+Nos pacotes nativos, clique em **Permitir leitura permanente** e confirme uma vez na solicitação administrativa. A regra do `udev` dá leitura somente à sua conta e ao dispositivo escolhido. Ela continua valendo após reiniciar ou reconectar o mouse. Se o mouse não tiver número de série, reconecte-o na mesma porta. Para revogar, remova `/etc/udev/rules.d/99-jmicrofonator-mouse-<seu UID>.rules`, recarregue as regras com `sudo udevadm control --reload-rules` e reconecte o dispositivo.
+
+Para conceder leitura **temporária** pelo terminal, rode o comando abaixo e clique em **Reconectar mouse** no app:
 
 ```sh
 # Substitua o caminho pelo exibido na lista do app.

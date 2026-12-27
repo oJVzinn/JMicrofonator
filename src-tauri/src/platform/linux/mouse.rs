@@ -9,11 +9,16 @@ use std::{
     process::Command,
 };
 
+const GRANT_HELPER: &str = "/usr/libexec/jmicrofonator-mouse-access";
+
 #[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct MouseDevice {
     pub id: String,
     #[serde(rename = "available")]
     readable: bool,
+    persistent: bool,
+    persistence_available: bool,
 }
 
 fn paths() -> Vec<PathBuf> {
@@ -51,26 +56,48 @@ fn paths() -> Vec<PathBuf> {
 }
 
 pub fn devices() -> Vec<MouseDevice> {
+    let uid = nix::unistd::getuid();
+    let rule = fs::read_to_string(format!(
+        "/etc/udev/rules.d/99-jmicrofonator-mouse-{uid}.rules"
+    ))
+    .ok();
+    let persistent_path = rule
+        .as_deref()
+        .and_then(|rule| rule.lines().next())
+        .and_then(|header| header.strip_prefix("# JMicrofonator: "));
+    let persistence_available = Path::new(GRANT_HELPER).is_file();
     paths()
         .into_iter()
-        .map(|path| MouseDevice {
-            readable: fs::File::open(&path).is_ok(),
-            id: path.to_string_lossy().into_owned(),
+        .map(|path| {
+            let readable = fs::File::open(&path).is_ok();
+            let id = path.to_string_lossy().into_owned();
+            MouseDevice {
+                persistent: persistent_path == Some(&id),
+                id,
+                readable,
+                persistence_available,
+            }
         })
         .collect()
 }
 
 pub fn grant_read(id: &str) -> Result<()> {
     let path = mouse_path(id)?;
-    if fs::File::open(&path).is_ok() {
+    let mut command = Command::new("/usr/bin/pkexec");
+    command.arg("--disable-internal-agent");
+    if Path::new(GRANT_HELPER).is_file() {
+        command.arg(GRANT_HELPER).arg(&path);
+    } else if fs::File::open(&path).is_ok() {
         return Ok(());
+    } else {
+        let uid = nix::unistd::getuid();
+        command
+            .args(["/usr/bin/setfacl", "-m"])
+            .arg(format!("u:{uid}:r--"))
+            .arg("--")
+            .arg(&path);
     }
-    let uid = nix::unistd::getuid();
-    let request = Command::new("/usr/bin/pkexec")
-        .args(["--disable-internal-agent", "/usr/bin/setfacl", "-m"])
-        .arg(format!("u:{uid}:r--"))
-        .arg("--")
-        .arg(&path)
+    let request = command
         .output()
         .context("Não foi possível abrir a autorização administrativa do Ubuntu")?;
     ensure!(
