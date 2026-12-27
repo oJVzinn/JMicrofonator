@@ -45,8 +45,8 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            build-essential desktop-file-utils file libayatana-appindicator3-dev \
-            libdbus-1-dev libfuse2t64 libpulse-dev libwebkit2gtk-4.1-dev \
+            build-essential desktop-file-utils file glib-networking gsettings-desktop-schemas \
+            libayatana-appindicator3-dev libdbus-1-dev libfuse2t64 libgtk-3-bin libpulse-dev libwebkit2gtk-4.1-dev \
             libxkbcommon-dev patchelf pkg-config rpm zstd
           rustup toolchain install 1.101.0 --profile minimal
           rustup override set 1.101.0

@@ -8,12 +8,12 @@ Os pacotes publicados ficam em [GitHub Releases](https://github.com/oJVzinn/JMic
 
 | Distribuição | Pacote | Instalação no diretório do download |
 | --- | --- | --- |
-| Ubuntu, Debian e derivados | `.deb` | `sudo apt install ./JMicrofonator_*.deb` |
+| Ubuntu 24.04+, Debian 13+ e derivados compatíveis | `.deb` | `sudo apt install ./JMicrofonator_*.deb` |
 | Fedora e derivados com dependências compatíveis | `.rpm` | `sudo dnf install ./JMicrofonator-*.rpm` |
 | Arch Linux e derivados | `.pkg.tar.zst` | `sudo pacman -U ./j-microfonator-bin-*.pkg.tar.zst` |
 | Outros Linux compatíveis | `.AppImage` | Registro local abaixo |
 
-Use `sha256sum -c --ignore-missing SHA256SUMS` no diretório do download para conferir o pacote baixado. Em todos os formatos, os atalhos e o controle de voz dependem dos portais do desktop (`GlobalShortcuts` e `RemoteDesktop`), e a entrada virtual usa o PipeWire com a interface PulseAudio. Ter um pacote para uma distribuição não confirma a compatibilidade de todos os ambientes gráficos.
+Use `sha256sum -c --ignore-missing SHA256SUMS` no diretório do download para conferir o pacote baixado. Os binários são compilados no Ubuntu 24.04. Em todos os formatos, os atalhos e o controle de voz dependem dos portais do desktop (`GlobalShortcuts` e `RemoteDesktop`), e a entrada virtual usa o PipeWire com a interface PulseAudio. Ter um pacote para uma distribuição não confirma a compatibilidade de todos os ambientes gráficos.
 
 ### AppImage
 

@@ -43,8 +43,7 @@
       },
       "pacman": {
         "depends": [
-          "acl", "polkit", "gtk3", "webkit2gtk-4.1", "libappindicator",
-          "libpulse", "libxkbcommon", "pipewire-pulse", "xdg-desktop-portal"
+          "acl", "polkit", "libpulse", "libxkbcommon", "pipewire-pulse", "xdg-desktop-portal"
         ],
         "desktopTemplate": "linux/jmicrofonator.desktop",
         "files": {
