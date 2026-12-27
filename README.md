@@ -6,11 +6,14 @@ Soundboard desktop em Tauri 2 para Linux (GNOME, Wayland e PipeWire) e Windows (
 
 Baixe o instalador `JMicrofonator_*_x64-setup.exe` em [GitHub Releases](https://github.com/oJVzinn/JMicrofonator/releases) ou no artefato `jmicrofonator-windows-x64` de uma execução do GitHub Actions que inclua a interface gráfica. Após instalar, abra **JMicrofonator** pelo menu Iniciar.
 
-1. Com um cabo de áudio virtual já instalado, abra **Configurações**, selecione a saída de reprodução do cabo (por exemplo, **CABLE Input**) e salve.
-2. No CS2, selecione a entrada de gravação correspondente (por exemplo, **CABLE Output**) e configure o modo pressionar para falar. Use a mesma tecla ou botão de voz no JMicrofonator.
-3. Importe um clipe, clique em **Editar** e configure um atalho de teclado (por exemplo, `CTRL+SHIFT+F8`). Com o jogo em foco, acione o atalho uma vez para tocar em loop e de novo para parar. Também é possível iniciar pela biblioteca e voltar ao jogo durante a contagem.
+1. No instalador, aceite instalar o **VB-CABLE** se ainda não estiver presente. Confirme a elevação, clique em **Install Driver** no instalador do driver e reinicie o Windows.
+2. Em **Configurações**, escolha o **Microfone físico para misturar** e salve. A saída automática usa **CABLE Input**. Para usar outro cabo virtual, selecione a saída de reprodução dele nessa tela.
+3. No CS2, selecione **CABLE Output** (ou a entrada de gravação do outro cabo) e configure o modo pressionar para falar. Use o mesmo controle de voz no JMicrofonator.
+4. Importe um clipe, clique em **Editar** e configure um atalho como `CTRL+SHIFT+F8` ou `Mouse4`. Fora da janela do app, acione o atalho uma vez para tocar em loop e de novo para parar.
 
-No Windows, os botões do mouse podem ser usados para pressionar para falar. Atalhos globais de mouse e mistura com o microfone físico estão disponíveis no Linux. O aplicativo usa um cabo virtual existente, preserva os dispositivos padrão e ainda precisa ser validado em uma sessão real do CS2 no Windows.
+Os cinco botões padrão (`Mouse1` a `Mouse5`) funcionam no controle de voz e nos atalhos de clipe, sem selecionar um modelo de mouse. Para botões extras que o fabricante expõe apenas no próprio software, atribua uma tecla nesse software e capture a tecla no app.
+
+O [VB-CABLE](https://www.vb-cable.com/) é um donationware da VB-Audio. Contribuições são bem-vindas. Se você pulou a instalação do driver, pode abrir o instalador do JMicrofonator novamente ou obtê-lo no site da VB-Audio. Se o Windows alterar o dispositivo de reprodução padrão ao instalar o cabo, volte a selecionar seus fones ou alto-falantes nas configurações de Som.
 
 Para gerar o instalador no Windows, use Node.js 22, Rust 1.101, as ferramentas C++ do Visual Studio e o WebView2:
 ```powershell
@@ -63,7 +66,7 @@ No AppImage, a autorização de leitura do mouse usa `pkexec` e `setfacl` do sis
 Se você compilou o `.deb` localmente, instale-o a partir da raiz do projeto:
 
 ```sh
-sudo apt install ./src-tauri/target/release/bundle/deb/JMicrofonator_0.2.0_amd64.deb
+sudo apt install ./src-tauri/target/release/bundle/deb/JMicrofonator_*_amd64.deb
 ```
 
 1. Abra o **JMicrofonator** antes do CS2. Em **Configurações → Controle de voz do CS2**, clique em **Capturar** e pressione a mesma tecla física ou botão que você usa para falar no jogo. Por padrão, o app usa **V**, espera **150 ms** depois de pressioná-la e dá **2 s** para voltar ao jogo ao tocar pela janela.
@@ -132,11 +135,11 @@ Em **Actions → Release → Run workflow**, a execução manual disponibiliza o
 Para publicar, mantenha a versão do Tauri, do Cargo e do npm sincronizada, incluindo os arquivos de lock. Faça commit dessas mudanças e envie a tag correspondente:
 
 ```sh
-git tag -a v0.2.0 -m "JMicrofonator 0.2.0"
-git push origin v0.2.0
+git tag -a v0.2.1 -m "JMicrofonator 0.2.1"
+git push origin v0.2.1
 ```
 
-Substitua `0.2.0` pela versão do commit. O workflow recusa uma tag que não corresponda ao `version` em `src-tauri/tauri.conf.json`. A Release só fica pública depois que todos os pacotes Linux, o instalador e o protótipo do Windows, e os checksums forem anexados.
+Substitua `0.2.1` pela versão do commit. O workflow recusa uma tag que não corresponda ao `version` em `src-tauri/tauri.conf.json`. A Release só fica pública depois que todos os pacotes Linux, o instalador e o protótipo do Windows, e os checksums forem anexados.
 
 ## Validação no Ubuntu
 

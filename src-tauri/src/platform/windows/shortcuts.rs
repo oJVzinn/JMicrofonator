@@ -59,6 +59,9 @@ fn modifier_flag(key: u16) -> u32 {
 }
 
 pub fn conflicts(accelerator: &str, voice: Input) -> bool {
+    if matches!(voice, Input::Mouse(_)) {
+        return Input::parse(accelerator) == Some(voice);
+    }
     match (chord(accelerator), voice) {
         (Ok((flags, key)), Input::Key(voice)) => key == voice || flags & modifier_flag(voice) != 0,
         _ => false,
@@ -178,6 +181,9 @@ mod desktop {
     }
 
     pub fn normalize(trigger: &str) -> Result<String> {
+        if let Some(Input::Mouse(button)) = Input::parse(trigger) {
+            return Ok(format!("Mouse{button}"));
+        }
         let (flags, _) = chord(trigger)?;
         let mut parts = Vec::new();
         for (flag, name) in [
@@ -201,6 +207,9 @@ mod desktop {
     }
 
     pub fn same(first: &str, second: &str) -> bool {
+        if let Some(mouse @ Input::Mouse(_)) = Input::parse(first) {
+            return Input::parse(second) == Some(mouse);
+        }
         chord(first).is_ok_and(|binding| chord(second).is_ok_and(|other| binding == other))
     }
 

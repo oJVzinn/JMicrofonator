@@ -127,7 +127,7 @@ jobs:
           npm ci
 
       - name: Testar o backend Windows
-        run: cargo +1.101.0 test --locked --manifest-path src-tauri/Cargo.toml --no-default-features --lib
+        run: cargo +1.101.0 test --locked --manifest-path src-tauri/Cargo.toml --lib
 
       - name: Compilar o protótipo Windows x64
         run: cargo +1.101.0 build --locked --manifest-path src-tauri/Cargo.toml --release --no-default-features --example prototipo_windows

@@ -48,7 +48,7 @@ export function ClipEditor({ windows, clip, assigned, onSave, onRemove, onClose 
       </label>
       <BindingField windows={windows} label="Atalho global solicitado" kind="shortcut" value={draft.shortcut}
         onChange={(shortcut) => setDraft({ ...draft, shortcut })} />
-      <p className="hint">{windows ? "Ex.: CTRL+SHIFT+F8. No Windows, use o teclado para atalhos globais."
+      <p className="hint">{windows ? "Ex.: CTRL+SHIFT+F8 ou Mouse4. Os atalhos de mouse disparam fora da janela do app."
         : "Ex.: CTRL+SHIFT+F8 ou Mouse4. O GNOME atribui os atalhos de teclado. Para botões do mouse, selecione o dispositivo em Configurações."}</p>
       <p className="hint">Atalho atribuído: <strong>{assigned || "nenhum"}</strong></p>
       {error && <p className="error" role="alert">{error}</p>}

@@ -94,7 +94,6 @@ export function BindingField({ windows, label, kind, value, onChange }: Props) {
   const modifier = useRef("");
   const armed = useRef(false);
   const captureVersion = useRef(0);
-  const keyboardOnly = windows && kind === "shortcut";
 
   useEffect(() => { if (capturing) box.current?.focus(); }, [capturing]);
   useEffect(() => () => { armed.current = false; }, []);
@@ -118,7 +117,7 @@ export function BindingField({ windows, label, kind, value, onChange }: Props) {
     armed.current = true;
     setError("");
     setCapturing(true);
-    if (!windows) void backend.captureMouseButton().then(
+    void backend.captureMouseButton().then(
       (button) => { if (button && captureVersion.current === version) finish(button); },
       (error) => { if (armed.current && captureVersion.current === version) setError(String(error)); },
     );
@@ -127,7 +126,7 @@ export function BindingField({ windows, label, kind, value, onChange }: Props) {
   return <div className="binding-field">
     <div className="source-field">
       <label>{label}
-        <input value={value} placeholder={kind === "voice" ? "KEY_V ou Mouse4" : keyboardOnly ? "CTRL+SHIFT+F8" : "CTRL+SHIFT+F8 ou Mouse4"}
+        <input value={value} placeholder={kind === "voice" ? "KEY_V ou Mouse4" : "CTRL+SHIFT+F8 ou Mouse4"}
           onChange={(event) => onChange(event.target.value)} />
       </label>
       <button className="secondary" ref={captureButton} type="button" onClick={startCapture}>Capturar</button>
@@ -140,8 +139,7 @@ export function BindingField({ windows, label, kind, value, onChange }: Props) {
         if (event.pointerType !== "mouse") return;
         event.preventDefault();
         const mouse = [1, 3, 2, 4, 5, 6, 7, 8][event.button];
-        if (keyboardOnly) setError("No Windows, use o teclado para atalhos globais.");
-        else if (mouse && (!windows || mouse <= 5)) finish(`Mouse${mouse}`);
+        if (mouse && (!windows || mouse <= 5)) finish(`Mouse${mouse}`);
       }}
       onKeyDown={(event) => {
         event.preventDefault();
@@ -160,8 +158,7 @@ export function BindingField({ windows, label, kind, value, onChange }: Props) {
           else finish(modifiers[event.code]);
         }
       }}
-    >{keyboardOnly ? "Pressione uma tecla ou combinação de teclas." :
-      "Pressione uma tecla ou botão lateral. Para capturar o esquerdo, direito ou o clique da roda, clique nesta área."}</div>}
+    >Pressione uma tecla ou botão lateral. Para capturar o esquerdo, direito ou o clique da roda, clique nesta área.</div>}
     {error && <p className="hint" role="status">{error}</p>}
   </div>;
 }

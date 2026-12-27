@@ -1,6 +1,8 @@
 use anyhow::{Result, bail, ensure};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::*;
 
+pub(super) const VOICE_MOUSE_EVENT: usize = 0x4A4D_4943;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Input {
     Key(u16),
@@ -193,6 +195,7 @@ fn mouse_event(button: u8, pressed: bool) -> Result<INPUT> {
             mi: MOUSEINPUT {
                 mouseData: data,
                 dwFlags: if pressed { down } else { up },
+                dwExtraInfo: VOICE_MOUSE_EVENT,
                 ..Default::default()
             },
         },

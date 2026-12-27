@@ -11,6 +11,7 @@ interface Props {
 export function SettingsPanel({ windows, settings, onSave }: Props) {
   const [draft, setDraft] = useState(settings);
   const [sources, setSources] = useState<Microphone[]>([]);
+  const [outputs, setOutputs] = useState<Microphone[]>([]);
   const [mice, setMice] = useState<MouseDevice[]>([]);
   const [sourceError, setSourceError] = useState("");
   const [result, setResult] = useState("");
@@ -18,11 +19,15 @@ export function SettingsPanel({ windows, settings, onSave }: Props) {
   const [saving, setSaving] = useState(false);
   const [granting, setGranting] = useState(false);
   const selectedMouse = mice.find(({ id }) => id === draft.shortcutMouse);
-  const selectedSource = windows ? draft.audioOutput : draft.microphone;
 
   async function loadSources() {
     try {
-      setSources(await (windows ? backend.audioOutputs() : backend.microphones()));
+      const [sources, outputs] = await Promise.all([
+        backend.microphones(),
+        windows ? backend.audioOutputs() : Promise.resolve([]),
+      ]);
+      setSources(sources);
+      setOutputs(outputs);
       setSourceError("");
     } catch (error) {
       setSourceError(String(error));
@@ -84,7 +89,7 @@ export function SettingsPanel({ windows, settings, onSave }: Props) {
       <BindingField windows={windows} label="Controle de voz do CS2" kind="voice" value={draft.voiceKey}
         onChange={(voiceKey) => setDraft({ ...draft, voiceKey })} />
       <p className="hint">Capture o controle configurado no jogo. {windows
-        ? "Use uma tecla ou Mouse1 a Mouse5."
+        ? "Use uma tecla ou qualquer botão padrão do Windows (Mouse1 a Mouse5). Para botões extras do fabricante, atribua uma tecla no software do mouse."
         : "Na primeira autorização de teclado ou mouse, mantenha a opção de lembrar a seleção no GNOME."}</p>
       {!windows && <>
       <div className="source-field">
@@ -119,22 +124,29 @@ export function SettingsPanel({ windows, settings, onSave }: Props) {
         </label>
       </div>
       <div className="source-field">
-        <label>{windows ? "Saída de áudio do cabo virtual" : "Microfone físico para misturar"}
-          <select value={selectedSource ?? ""} onChange={(event) => {
-            const source = event.target.value || null;
-            setDraft(windows ? { ...draft, audioOutput: source } : { ...draft, microphone: source });
-          }}>
-            <option value="">{windows ? "Selecione a saída do cabo virtual" : "Desativado · somente os clipes"}</option>
-            {selectedSource && !sources.some(({ id }) => id === selectedSource) &&
-              <option value={selectedSource}>{windows ? "Saída selecionada indisponível" : "Microfone selecionado indisponível"}</option>}
+        <label>Microfone físico para misturar
+          <select value={draft.microphone ?? ""} onChange={(event) =>
+            setDraft({ ...draft, microphone: event.target.value || null })}>
+            <option value="">Desativado · somente os clipes</option>
+            {draft.microphone && !sources.some(({ id }) => id === draft.microphone) &&
+              <option value={draft.microphone}>Microfone selecionado indisponível</option>}
             {sources.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
           </select>
         </label>
         <button className="secondary" type="button" onClick={() => void loadSources()}>Atualizar lista</button>
       </div>
+      {windows && <label>Saída de áudio do cabo virtual
+        <select value={draft.audioOutput ?? ""} onChange={(event) =>
+          setDraft({ ...draft, audioOutput: event.target.value || null })}>
+          <option value="">Automática · VB-CABLE</option>
+          {draft.audioOutput && !outputs.some(({ id }) => id === draft.audioOutput) &&
+            <option value={draft.audioOutput}>Saída selecionada indisponível</option>}
+          {outputs.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
+        </select>
+      </label>}
       {sourceError && <p className="error" role="alert">{sourceError}</p>}
       <p className="hint">{windows
-        ? <>Escolha a saída de um cabo virtual já instalado (ex.: <strong>CABLE Input</strong>). No CS2, selecione a entrada de gravação correspondente (ex.: <strong>CABLE Output</strong>).</>
+        ? <>O instalador oferece o VB-CABLE. Após instalá-lo e reiniciar, escolha <strong>CABLE Output</strong> como entrada de voz no CS2. Para outro cabo, selecione a saída de reprodução acima e use a entrada de gravação correspondente no jogo.</>
         : <>No CS2, escolha <strong>JMicrofonator</strong> como entrada de voz.</>} O tempo para voltar ao jogo só vale ao iniciar pelo botão da janela.</p>
       <footer className="actions">
         <button className="primary" disabled={saving}>Salvar configurações</button>

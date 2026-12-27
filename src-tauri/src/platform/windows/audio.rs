@@ -1,9 +1,12 @@
 use crate::library::{AudioPacket, ClipDecoder};
 use anyhow::{Context, Result, bail, ensure};
 use cpal::{
-    Device, DeviceId, FromSample, SampleFormat, SizedSample, Stream, StreamConfig,
+    Device, DeviceDescription, DeviceId, FromSample, SampleFormat, SizedSample, Stream,
+    StreamConfig,
     traits::{DeviceTrait, HostTrait, StreamTrait},
 };
+#[cfg(feature = "desktop")]
+mod microphone;
 use std::{
     collections::VecDeque,
     path::PathBuf,
@@ -26,10 +29,32 @@ pub fn outputs() -> Result<Vec<(DeviceId, String)>> {
     let mut outputs = Vec::new();
     for device in host.output_devices()? {
         if let (Ok(id), Ok(description)) = (device.id(), device.description()) {
-            outputs.push((id, description.name().into()));
+            outputs.push((id, label(&description).into()));
         }
     }
     Ok(outputs)
+}
+
+fn label(description: &DeviceDescription) -> &str {
+    description
+        .extended()
+        .first()
+        .map_or(description.name(), String::as_str)
+}
+
+#[cfg(feature = "desktop")]
+pub use microphone::inputs;
+
+#[cfg(feature = "desktop")]
+fn virtual_output() -> Result<Option<Device>> {
+    let host = cpal::host_from_id(cpal::HostId::Wasapi)?;
+    Ok(host.output_devices()?.find(|device| {
+        device.description().is_ok_and(|description| {
+            let name = label(&description).to_ascii_lowercase();
+            name.starts_with("cable input")
+                && (name.contains("vb-audio virtual cable") || name == "cable input")
+        })
+    }))
 }
 
 fn endpoint(id: &DeviceId) -> Result<Device> {
@@ -44,7 +69,11 @@ fn endpoint(id: &DeviceId) -> Result<Device> {
 enum Command {
     Play(u64, PathBuf, f32, oneshot::Sender<Result<()>>),
     #[cfg(feature = "desktop")]
-    SetOutput(Option<DeviceId>, oneshot::Sender<Result<()>>),
+    Configure(
+        Option<DeviceId>,
+        Option<DeviceId>,
+        oneshot::Sender<Result<()>>,
+    ),
     Stop(oneshot::Sender<Result<()>>),
     Shutdown(oneshot::Sender<()>),
 }
@@ -62,16 +91,23 @@ impl Audio {
     }
 
     #[cfg(feature = "desktop")]
-    pub fn unconfigured() -> Result<Self> {
-        Self::start(None)
+    pub fn unconfigured(report: impl Fn(String) + Send + Sync + 'static) -> Result<Self> {
+        Self::start_with_report(None, Arc::new(report))
     }
 
     fn start(id: Option<DeviceId>) -> Result<Self> {
+        Self::start_with_report(id, Arc::new(|_| {}))
+    }
+
+    fn start_with_report(
+        id: Option<DeviceId>,
+        report: Arc<dyn Fn(String) + Send + Sync>,
+    ) -> Result<Self> {
         let (commands, receiver) = mpsc::channel();
         let (errors, error_rx) = async_mpsc::unbounded_channel();
         thread::Builder::new()
             .name("jmicrofonator-wasapi".into())
-            .spawn(move || worker(id, receiver, errors))?;
+            .spawn(move || worker(id, receiver, errors, report))?;
         Ok(Self {
             commands,
             errors: Arc::new(AsyncMutex::new(error_rx)),
@@ -95,9 +131,11 @@ impl Audio {
     }
 
     #[cfg(feature = "desktop")]
-    pub async fn set_output(&self, id: Option<String>) -> Result<()> {
-        let id = id.as_deref().map(str::parse).transpose()?;
-        self.request(|reply| Command::SetOutput(id, reply)).await
+    pub async fn configure(&self, output: Option<&str>, microphone: Option<&str>) -> Result<()> {
+        let output = output.map(str::parse).transpose()?;
+        let microphone = microphone.map(str::parse).transpose()?;
+        self.request(|reply| Command::Configure(output, microphone, reply))
+            .await
     }
 
     pub async fn stop(&self) -> Result<()> {
@@ -120,16 +158,18 @@ fn worker(
     #[allow(unused_mut)] mut id: Option<DeviceId>,
     requests: mpsc::Receiver<Command>,
     errors: PlaybackErrors,
+    #[cfg_attr(not(feature = "desktop"), allow(unused_variables))] report: Arc<
+        dyn Fn(String) + Send + Sync,
+    >,
 ) {
     let mut active = None;
+    #[cfg(feature = "desktop")]
+    let mut relay = None;
     loop {
         match requests.recv_timeout(TICK) {
             Ok(Command::Play(run, path, volume, reply)) => {
                 drop(active.take());
-                let output = id
-                    .as_ref()
-                    .context("Selecione uma saída de áudio virtual em Configurações")
-                    .and_then(endpoint)
+                let output = resolve_output(id.as_ref())
                     .and_then(|device| Output::start(&device, run, path, volume, errors.clone()));
                 let result = output.map(|output| {
                     active = Some(output);
@@ -137,11 +177,20 @@ fn worker(
                 let _ = reply.send(result);
             }
             #[cfg(feature = "desktop")]
-            Ok(Command::SetOutput(selected, reply)) => {
-                let result = selected.as_ref().map(endpoint).transpose().map(|_| {
+            Ok(Command::Configure(selected, mic, reply)) => {
+                let result = (|| {
+                    let next = if let Some(mic) = mic {
+                        let device = resolve_output(selected.as_ref())?;
+                        Some(microphone::Relay::start(&mic, &device, report.clone())?)
+                    } else {
+                        selected.as_ref().map(endpoint).transpose()?;
+                        None
+                    };
                     drop(active.take());
+                    relay = next;
                     id = selected;
-                });
+                    Ok(())
+                })();
                 let _ = reply.send(result);
             }
             Ok(Command::Stop(reply)) => {
@@ -156,6 +205,10 @@ fn worker(
             Err(mpsc::RecvTimeoutError::Disconnected) => return,
             Err(mpsc::RecvTimeoutError::Timeout) => {}
         }
+        #[cfg(feature = "desktop")]
+        if relay.as_ref().is_some_and(microphone::Relay::failed) {
+            relay = None;
+        }
         if let Some(output) = active.as_mut() {
             if let Err(error) = output.feed() {
                 let _ = errors.send((output.run, format!("{error:#}")));
@@ -163,6 +216,17 @@ fn worker(
             }
         }
     }
+}
+
+fn resolve_output(id: Option<&DeviceId>) -> Result<Device> {
+    if let Some(id) = id {
+        return endpoint(id);
+    }
+    #[cfg(feature = "desktop")]
+    if let Some(device) = virtual_output()? {
+        return Ok(device);
+    }
+    bail!("Cabo virtual indisponível. Instale o VB-CABLE ou selecione outro cabo em Configurações")
 }
 
 struct Output {

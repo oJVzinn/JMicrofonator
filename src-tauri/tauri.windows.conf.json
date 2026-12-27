@@ -1,7 +1,15 @@
 {
   "mainBinaryName": "JMicrofonator",
+  "build": {
+    "beforeBuildCommand": "powershell -NoProfile -ExecutionPolicy Bypass -File src-tauri/windows/prepare-vb-cable.ps1 && npm run build"
+  },
   "bundle": {
     "targets": ["nsis"],
-    "icon": ["icons/icon.ico"]
+    "icon": ["icons/icon.ico"],
+    "windows": {
+      "nsis": {
+        "installerHooks": "windows/installer.nsh"
+      }
+    }
   }
 }
