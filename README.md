@@ -2,6 +2,27 @@
 
 Soundboard desktop em Tauri 2 para Ubuntu 26.04.1, GNOME 50, Wayland e PipeWire. Cada clipe toca em loop na entrada virtual **JMicrofonator**. Um toque pressiona a tecla de voz; outro toque no mesmo atalho encerra o loop e solta a tecla.
 
+## Windows: protótipo experimental
+
+O protótipo de console testa um clipe local pelo WASAPI. Ele usa um par de dispositivos de áudio virtual **já instalado**: selecione a saída de reprodução do par no protótipo e a entrada de gravação correspondente no CS2. O app não cria um driver de microfone nem muda os dispositivos padrão do Windows.
+
+Baixe `prototipo_windows.exe` nos artefatos da execução **Protótipo Windows** no GitHub Actions, ou compile no Windows com Rust e as ferramentas de compilação C++ do Visual Studio:
+
+```powershell
+cargo build --locked --manifest-path src-tauri/Cargo.toml --release --no-default-features --example prototipo_windows
+```
+
+No diretório do executável, liste as saídas e use o identificador WASAPI da saída virtual:
+
+```powershell
+.\prototipo_windows.exe --listar-saidas
+.\prototipo_windows.exe '<ID WASAPI>' 'C:\caminho\clipe.wav' 'CTRL+SHIFT+F8' 'V'
+```
+
+Configure o modo pressionar para falar no CS2 com a tecla escolhida (`V` no exemplo). O controle de voz também pode ser um botão `Mouse1` a `Mouse5`; o atalho global do protótipo é de teclado. Com o jogo em foco, toque uma vez para iniciar o loop e outra para parar. Use `Ctrl+C` para encerrar o programa. Para validar, confira com outro jogador se pelo menos duas repetições chegam completas e se o segundo toque fecha a voz.
+
+A interface Tauri, o instalador e a mistura com o microfone físico continuam disponíveis somente no Linux. O recebimento do controle simulado pelo CS2 no Windows ainda precisa ser testado em uma sessão real do jogo.
+
 ## Instalar e usar
 
 Os pacotes publicados ficam em [GitHub Releases](https://github.com/oJVzinn/JMicrofonator/releases). Baixe o formato da sua distribuição (Linux x86-64):

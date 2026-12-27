@@ -1,11 +1,15 @@
+#[cfg(target_os = "linux")]
 use anyhow::{Context, Result};
+#[cfg(target_os = "linux")]
 use jmicrofonator::{
     platform::linux::audio::Audio,
     platform::linux::shortcuts::{Event, Shortcut, Shortcuts},
     playback::{Player, VoiceSettings},
 };
+#[cfg(target_os = "linux")]
 use std::path::PathBuf;
 
+#[cfg(target_os = "linux")]
 #[tokio::main]
 async fn main() -> Result<()> {
     let mut args = std::env::args().skip(1);
@@ -93,4 +97,11 @@ async fn main() -> Result<()> {
     player.shutdown().await;
     shortcuts.close().await?;
     Ok(())
+}
+
+#[cfg(not(target_os = "linux"))]
+fn main() {
+    eprintln!(
+        "Este protótipo usa PipeWire e os portais do Linux. No Windows, use prototipo_windows."
+    );
 }
