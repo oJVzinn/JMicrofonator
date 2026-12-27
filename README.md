@@ -4,6 +4,44 @@ Soundboard desktop em Tauri 2 para Ubuntu 26.04.1, GNOME 50, Wayland e PipeWire.
 
 ## Instalar e usar
 
+Os pacotes publicados ficam em [GitHub Releases](https://github.com/oJVzinn/JMicrofonator/releases). Baixe o formato da sua distribuição (Linux x86-64):
+
+| Distribuição | Pacote | Instalação no diretório do download |
+| --- | --- | --- |
+| Ubuntu, Debian e derivados | `.deb` | `sudo apt install ./JMicrofonator_*.deb` |
+| Fedora e derivados com dependências compatíveis | `.rpm` | `sudo dnf install ./JMicrofonator-*.rpm` |
+| Arch Linux e derivados | `.pkg.tar.zst` | `sudo pacman -U ./j-microfonator-bin-*.pkg.tar.zst` |
+| Outros Linux compatíveis | `.AppImage` | Registro local abaixo |
+
+Use `sha256sum -c --ignore-missing SHA256SUMS` no diretório do download para conferir o pacote baixado. Em todos os formatos, os atalhos e o controle de voz dependem dos portais do desktop (`GlobalShortcuts` e `RemoteDesktop`), e a entrada virtual usa o PipeWire com a interface PulseAudio. Ter um pacote para uma distribuição não confirma a compatibilidade de todos os ambientes gráficos.
+
+### AppImage
+
+Instale o AppImage no seu diretório pessoal e crie a entrada que o GNOME usa para identificar o app nos portais:
+
+```sh
+app="$HOME/.local/bin/JMicrofonator.AppImage"
+desktop_dir="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
+install -Dm755 ./JMicrofonator_*.AppImage "$app"
+mkdir -p "$desktop_dir"
+cat > "$desktop_dir/io.github.jmicrofonator.JMicrofonator.desktop" <<EOF
+[Desktop Entry]
+Type=Application
+Name=JMicrofonator
+Exec="$app"
+Icon=audio-input-microphone
+Terminal=false
+Categories=AudioVideo;Audio;
+EOF
+"$app"
+```
+
+No AppImage, a autorização de leitura do mouse continua usando `pkexec` e `setfacl` do sistema. Se a distribuição não usa FUSE, execute com `APPIMAGE_EXTRACT_AND_RUN=1 "$app"`.
+
+### Configurar o app e o CS2
+
+Se você compilou o `.deb` localmente, instale-o a partir da raiz do projeto:
+
 ```sh
 sudo apt install ./src-tauri/target/release/bundle/deb/JMicrofonator_0.1.2_amd64.deb
 ```
@@ -62,6 +100,19 @@ Para gerar o pacote:
 ```sh
 npm run tauri build -- --bundles deb
 ```
+
+## Publicar uma versão
+
+Em **Actions → Release Linux → Run workflow**, a execução manual compila e disponibiliza os pacotes e `SHA256SUMS` na página da execução, sem criar uma Release.
+
+Para publicar, mantenha a versão do Tauri, do Cargo e do npm sincronizada, incluindo os arquivos de lock. Faça commit dessas mudanças e envie a tag correspondente:
+
+```sh
+git tag v0.1.2
+git push origin v0.1.2
+```
+
+Substitua `0.1.2` pela versão do commit. O workflow recusa uma tag que não corresponda ao `version` em `src-tauri/tauri.conf.json`. A Release só fica pública depois que todos os pacotes e os checksums forem anexados.
 
 ## Validação no Ubuntu
 

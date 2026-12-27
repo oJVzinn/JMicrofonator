@@ -19,12 +19,33 @@
   "bundle": {
     "active": true,
     "targets": ["deb"],
+    "homepage": "https://github.com/oJVzinn/JMicrofonator",
     "category": "Music",
     "shortDescription": "Clipes em loop para o chat de voz do CS2",
     "icon": ["icons/32x32.png", "icons/128x128.png"],
     "linux": {
       "deb": {
         "depends": ["acl", "pkexec", "libpulse0", "libxkbcommon0", "pipewire-pulse", "xdg-desktop-portal"],
+        "desktopTemplate": "linux/jmicrofonator.desktop",
+        "files": {
+          "/usr/share/applications/io.github.jmicrofonator.JMicrofonator.desktop": "linux/portal.desktop"
+        }
+      },
+      "rpm": {
+        "depends": [
+          "acl", "polkit", "gtk3", "webkit2gtk4.1", "libayatana-appindicator-gtk3",
+          "pulseaudio-libs", "libxkbcommon", "pipewire-pulseaudio", "xdg-desktop-portal"
+        ],
+        "desktopTemplate": "linux/jmicrofonator.desktop",
+        "files": {
+          "/usr/share/applications/io.github.jmicrofonator.JMicrofonator.desktop": "linux/portal.desktop"
+        }
+      },
+      "pacman": {
+        "depends": [
+          "acl", "polkit", "gtk3", "webkit2gtk-4.1", "libappindicator",
+          "libpulse", "libxkbcommon", "pipewire-pulse", "xdg-desktop-portal"
+        ],
         "desktopTemplate": "linux/jmicrofonator.desktop",
         "files": {
           "/usr/share/applications/io.github.jmicrofonator.JMicrofonator.desktop": "linux/portal.desktop"
