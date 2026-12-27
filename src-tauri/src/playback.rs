@@ -1,6 +1,6 @@
-use crate::platform::linux::{
+use crate::platform::{
     audio::Audio,
-    keyboard::{Input, Keyboard},
+    keyboard::{Input, Keyboard, VoicePermission},
 };
 use anyhow::{Context, Result, ensure};
 use serde::Serialize;
@@ -128,7 +128,19 @@ impl Player {
         Self::status(&*self.state.lock().await)
     }
 
-    pub async fn authorize(self: &Arc<Self>, input: Input) -> Result<()> {
+    pub async fn authorize(
+        self: &Arc<Self>,
+        input: Input,
+        remembered: Option<&VoicePermission>,
+        only_restore: bool,
+    ) -> Result<()> {
+        let token = remembered
+            .map(|store| store.restore(input))
+            .transpose()?
+            .flatten();
+        if only_restore && token.is_none() {
+            return Ok(());
+        }
         let authorization = {
             let mut state = self.state.lock().await;
             ensure!(!state.exiting, "O aplicativo está encerrando");
@@ -142,43 +154,72 @@ impl Player {
             state.authorization
         };
         let weak = Arc::downgrade(self);
-        let keyboard = Keyboard::open(input.device(), move || {
-            tokio::spawn(async move {
-                let Some(player) = weak.upgrade() else {
-                    return;
-                };
-                let mut state = player.state.lock().await;
-                if state.authorization != authorization {
-                    return;
-                }
-                state.authorization += 1;
-                state.keyboard = None;
-                state.held = None;
-                state.permission = "required";
-                let _ = player
-                    .finish(
-                        &mut state,
-                        Some("Sessão do dispositivo de voz encerrada. Autorize novamente.".into()),
-                    )
-                    .await;
-            });
-        })
+        let keyboard = Keyboard::open(
+            input.device(),
+            token.as_deref(),
+            remembered.is_some(),
+            move || {
+                tokio::spawn(async move {
+                    let Some(player) = weak.upgrade() else {
+                        return;
+                    };
+                    let mut state = player.state.lock().await;
+                    if state.authorization != authorization {
+                        return;
+                    }
+                    state.authorization += 1;
+                    state.keyboard = None;
+                    state.held = None;
+                    state.permission = "required";
+                    let _ = player
+                        .finish(
+                            &mut state,
+                            Some(
+                                "Sessão do dispositivo de voz encerrada. Autorize novamente."
+                                    .into(),
+                            ),
+                        )
+                        .await;
+                });
+            },
+        )
         .await;
         let mut state = self.state.lock().await;
         if state.exiting || state.authorization != authorization {
-            if let Ok(keyboard) = keyboard {
+            if let Ok((keyboard, token)) = keyboard {
+                if let Some(store) = remembered.filter(|_| state.authorization == authorization) {
+                    let _ = store.replace(input, token.as_deref());
+                }
                 let _ = keyboard.close().await;
             }
             return Ok(());
         }
         match keyboard {
-            Ok(keyboard) => {
+            Ok((keyboard, token)) => {
+                if let Some(store) = remembered {
+                    if let Err(error) = store.replace(input, token.as_deref()) {
+                        state.message = Some(format!(
+                            "Não foi possível salvar a autorização para a próxima abertura: {error:#}"
+                        ));
+                    }
+                }
                 state.keyboard = Some(keyboard);
                 state.permission = "authorized";
                 self.emit(&state);
                 Ok(())
             }
             Err(error) => {
+                #[cfg(target_os = "linux")]
+                {
+                    if token.is_some()
+                        && error
+                            .downcast_ref::<ashpd::Error>()
+                            .is_some_and(|error| matches!(error, ashpd::Error::Response(_)))
+                        && let Some(store) = remembered
+                    {
+                        let _ = store.replace(input, None);
+                    }
+                }
                 state.permission = "required";
                 state.message = Some(format!(
                     "Autorize o dispositivo de voz para iniciar: {error:#}"

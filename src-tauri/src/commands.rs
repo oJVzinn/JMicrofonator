@@ -2,7 +2,7 @@ use crate::{
     library::{Catalog, Library, Settings},
     platform::linux::{
         audio::{Audio, Microphone},
-        keyboard::Input,
+        keyboard::{Input, VoicePermission},
         mouse::{self, Mouse, MouseDevice},
         shortcuts::{self, Event, Shortcut, Shortcuts},
     },
@@ -64,6 +64,7 @@ struct Service {
     library: Arc<StdMutex<Library>>,
     audio: Audio,
     player: Arc<Player>,
+    voice_permission: VoicePermission,
     operations: Mutex<()>,
     shortcut_status: Mutex<ShortcutStatus>,
     portal: OnceCell<()>,
@@ -88,6 +89,22 @@ impl Service {
     async fn registered(&self) -> Result<()> {
         self.portal.get_or_try_init(|| ashpd::register_host_app(APP_ID.try_into().expect("ID do app")))
             .await.context("Não foi possível identificar o JMicrofonator no portal. Confira o arquivo .desktop")?;
+        Ok(())
+    }
+
+    async fn authorize_voice(&self, only_restore: bool) -> Result<()> {
+        let input =
+            Input::parse(&self.catalog().settings.voice_key).context("Controle de voz inválido")?;
+        if only_restore && self.voice_permission.restore(input)?.is_none() {
+            return Ok(());
+        }
+        self.registered().await?;
+        let current = Input::parse(&self.catalog().settings.voice_key);
+        if current.is_some_and(|current| current.device() == input.device()) {
+            self.player
+                .authorize(input, Some(&self.voice_permission), only_restore)
+                .await?;
+        }
         Ok(())
     }
 
@@ -566,6 +583,12 @@ async fn update_settings(service: Backend<'_>, mut settings: Settings) -> Result
         }
         if previous_input.is_some_and(|previous| previous.device() != key.device()) {
             service.player.reset_permission().await;
+            let service = Arc::clone(service.inner());
+            tauri::async_runtime::spawn(async move {
+                if let Err(error) = service.authorize_voice(true).await {
+                    let _ = service.app.emit("notice", human(error));
+                }
+            });
         }
         if current.settings.shortcut_mouse != catalog.settings.shortcut_mouse {
             service
@@ -631,10 +654,7 @@ async fn stop(service: Backend<'_>) -> Result<(), String> {
 
 #[tauri::command]
 async fn authorize_keyboard(service: Backend<'_>) -> Result<(), String> {
-    service.registered().await.map_err(human)?;
-    let input =
-        Input::parse(&service.catalog().settings.voice_key).ok_or("Controle de voz inválido")?;
-    service.player.authorize(input).await.map_err(human)
+    service.authorize_voice(false).await.map_err(human)
 }
 
 #[tauri::command]
@@ -718,7 +738,8 @@ pub fn run() {
             quit,
         ])
         .setup(|app| {
-            let library = Library::open(app.path().app_data_dir()?)?;
+            let data_dir = app.path().app_data_dir()?;
+            let library = Library::open(data_dir.clone())?;
             let audio = Audio::spawn()?;
             let handle = app.handle().clone();
             let events = handle.clone();
@@ -732,6 +753,7 @@ pub fn run() {
                 library: Arc::new(StdMutex::new(library)),
                 audio,
                 player,
+                voice_permission: VoicePermission::new(data_dir),
                 operations: Mutex::new(()),
                 shortcut_status: Mutex::new(ShortcutStatus {
                     phase: "idle",
@@ -774,6 +796,12 @@ pub fn run() {
                 startup
                     .refresh_mouse(startup.catalog().settings.shortcut_mouse)
                     .await;
+            });
+            let voice_startup = service.clone();
+            tauri::async_runtime::spawn(async move {
+                if let Err(error) = voice_startup.authorize_voice(true).await {
+                    let _ = voice_startup.app.emit("notice", human(error));
+                }
             });
             tauri::async_runtime::spawn(async move {
                 use tokio::signal::unix::{SignalKind, signal};

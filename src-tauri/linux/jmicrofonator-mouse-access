@@ -1,0 +1,46 @@
+#!/bin/bash
+set -euo pipefail
+export LC_ALL=C
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+
+if [[ $# != 1 || $EUID != 0 || ! ${PKEXEC_UID:-} =~ ^[1-9][0-9]{0,9}$ ]]; then
+  echo 'Execute a autorização a partir do JMicrofonator.' >&2
+  exit 1
+fi
+
+device=$1
+alias=${device#/dev/}
+if [[ $device != /dev/input/* || ! $alias =~ ^input/by-(id|path)/[a-zA-Z0-9_.:+-]+-event-mouse$ ||
+      ! -L $device || ! -c $device ]]; then
+  echo 'O caminho selecionado não corresponde a um mouse conectado.' >&2
+  exit 1
+fi
+
+properties=$(udevadm info --query=property --name="$device")
+if ! grep -qx ID_INPUT_MOUSE=1 <<< "$properties" || grep -qx ID_INPUT_KEYBOARD=1 <<< "$properties"; then
+  echo 'A autorização só se aplica a uma interface de mouse separada do teclado.' >&2
+  exit 1
+fi
+
+port_match=
+if [[ $alias == input/by-id/* ]] && ! grep -q '^ID_SERIAL_SHORT=.' <<< "$properties"; then
+  port=$(sed -n 's/^ID_PATH=//p' <<< "$properties")
+  if [[ ! $port =~ ^[a-zA-Z0-9_.:+-]+$ ]]; then
+    echo 'Não foi possível identificar a porta física desse mouse.' >&2
+    exit 1
+  fi
+  printf -v port_match 'ENV{ID_PATH}=="%s", ' "$port"
+fi
+
+rule="/etc/udev/rules.d/99-jmicrofonator-mouse-${PKEXEC_UID}.rules"
+temporary=$(mktemp "${rule}.XXXXXX")
+trap 'rm -f -- "$temporary"' EXIT
+{
+  printf '# JMicrofonator: %s\n' "$device"
+  printf 'SUBSYSTEM=="input", KERNEL=="event*", ENV{ID_INPUT_MOUSE}=="1", ENV{ID_INPUT_KEYBOARD}!="1", %sSYMLINK=="%s", RUN+="/usr/bin/setfacl -m u:%s:r-- /dev/input/%%k"\n' \
+    "$port_match" "$alias" "$PKEXEC_UID"
+} > "$temporary"
+chmod 0644 "$temporary"
+mv -fT -- "$temporary" "$rule"
+udevadm control --reload-rules
+setfacl -m "u:${PKEXEC_UID}:r--" -- "$device"

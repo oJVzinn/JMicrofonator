@@ -5,7 +5,14 @@ use ashpd::desktop::{
 };
 use evdev::KeyCode;
 use futures_util::StreamExt;
-use std::{sync::Arc, time::Duration};
+use std::{
+    fs::{self, File, OpenOptions},
+    io::{self, Write},
+    os::unix::fs::OpenOptionsExt,
+    path::PathBuf,
+    sync::Arc,
+    time::Duration,
+};
 use tokio::{sync::oneshot, task::JoinHandle, time::timeout};
 
 const LEGACY_KEYS: &[(&str, u16)] = &[
@@ -117,6 +124,58 @@ impl Input {
 
 type DesktopSession = Session<'static, RemoteDesktop<'static>>;
 
+pub struct VoicePermission(PathBuf);
+
+impl VoicePermission {
+    pub fn new(directory: PathBuf) -> Self {
+        Self(directory)
+    }
+
+    fn path(&self, input: Input) -> PathBuf {
+        let name = match input {
+            Input::Key(_) => "voice-keyboard.token",
+            Input::Mouse(_) => "voice-pointer.token",
+        };
+        self.0.join(name)
+    }
+
+    pub fn restore(&self, input: Input) -> Result<Option<String>> {
+        match fs::read_to_string(self.path(input)) {
+            Ok(token) => Ok((!token.trim().is_empty()).then_some(token)),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+            Err(error) => Err(error).context("Não foi possível ler a autorização de voz salva"),
+        }
+    }
+
+    pub fn replace(&self, input: Input, token: Option<&str>) -> Result<()> {
+        let destination = self.path(input);
+        let Some(token) = token else {
+            return match fs::remove_file(destination) {
+                Ok(()) => Ok(()),
+                Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+                Err(error) => Err(error.into()),
+            };
+        };
+        let temporary = self.0.join(format!(".voice-{}.tmp", uuid::Uuid::new_v4()));
+        let result = (|| -> Result<()> {
+            let mut file = OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .mode(0o600)
+                .open(&temporary)?;
+            file.write_all(token.as_bytes())?;
+            file.sync_all()?;
+            fs::rename(&temporary, destination)?;
+            File::open(&self.0)?.sync_all()?;
+            Ok(())
+        })();
+        if result.is_err() {
+            let _ = fs::remove_file(temporary);
+        }
+        result
+    }
+}
+
 pub struct Keyboard {
     desktop: RemoteDesktop<'static>,
     session: Arc<DesktopSession>,
@@ -127,8 +186,10 @@ pub struct Keyboard {
 impl Keyboard {
     pub async fn open(
         device: DeviceType,
+        restore_token: Option<&str>,
+        persist: bool,
         on_closed: impl FnOnce() + Send + 'static,
-    ) -> Result<Self> {
+    ) -> Result<(Self, Option<String>)> {
         let desktop = RemoteDesktop::new()
             .await
             .context("Portal de controle indisponível")?;
@@ -162,7 +223,16 @@ impl Keyboard {
             rx.await??;
             keyboard
                 .desktop
-                .select_devices(&keyboard.session, device.into(), None, PersistMode::DoNot)
+                .select_devices(
+                    &keyboard.session,
+                    device.into(),
+                    restore_token,
+                    if persist {
+                        PersistMode::ExplicitlyRevoked
+                    } else {
+                        PersistMode::DoNot
+                    },
+                )
                 .await?
                 .response()?;
             let selected = keyboard
@@ -174,14 +244,16 @@ impl Keyboard {
                 selected.devices().contains(device),
                 "O acesso ao dispositivo não foi concedido"
             );
-            Ok(())
+            Ok(selected.restore_token().map(str::to_owned))
         }
         .await;
-        if let Err(error) = result {
-            let _ = keyboard.close().await;
-            return Err(error);
+        match result {
+            Ok(token) => Ok((keyboard, token)),
+            Err(error) => {
+                let _ = keyboard.close().await;
+                Err(error)
+            }
         }
-        Ok(keyboard)
     }
 
     pub fn supports(&self, input: Input) -> bool {
@@ -227,5 +299,42 @@ impl Keyboard {
 impl Drop for Keyboard {
     fn drop(&mut self) {
         self.watch.abort();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+
+    #[test]
+    fn rotates_private_portal_tokens_without_sharing_mouse_and_keyboard_access() -> Result<()> {
+        let dir =
+            std::env::temp_dir().join(format!("jmicrofonator-voice-{}", uuid::Uuid::new_v4()));
+        fs::create_dir(&dir)?;
+        let store = VoicePermission::new(dir.clone());
+        let keyboard = Input::Key(KeyCode::KEY_V);
+        let mouse = Input::Mouse(0x113);
+        let result = (|| -> Result<()> {
+            assert!(store.restore(keyboard)?.is_none());
+            store.replace(keyboard, Some("keyboard-first"))?;
+            store.replace(mouse, Some("mouse-first"))?;
+            store.replace(keyboard, Some("keyboard-renewed"))?;
+            assert_eq!(
+                store.restore(keyboard)?.as_deref(),
+                Some("keyboard-renewed")
+            );
+            assert_eq!(store.restore(mouse)?.as_deref(), Some("mouse-first"));
+            assert_eq!(
+                fs::metadata(store.path(keyboard))?.permissions().mode() & 0o777,
+                0o600
+            );
+            store.replace(keyboard, None)?;
+            assert!(store.restore(keyboard)?.is_none());
+            assert_eq!(store.restore(mouse)?.as_deref(), Some("mouse-first"));
+            Ok(())
+        })();
+        fs::remove_dir_all(dir)?;
+        result
     }
 }

@@ -16,6 +16,7 @@ export function SettingsPanel({ settings, onSave }: Props) {
   const [failed, setFailed] = useState(false);
   const [saving, setSaving] = useState(false);
   const [granting, setGranting] = useState(false);
+  const selectedMouse = mice.find(({ id }) => id === draft.shortcutMouse);
 
   async function loadSources() {
     try {
@@ -45,9 +46,12 @@ export function SettingsPanel({ settings, onSave }: Props) {
     setResult("");
     try {
       await backend.grantMouseRead(id);
-      await loadMice();
+      const updated = await backend.mice();
+      setMice(updated);
       setFailed(false);
-      setResult("Leitura do mouse permitida.");
+      setResult(updated.find((device) => device.id === id)?.persistent
+        ? "Leitura do mouse salva para as próximas conexões."
+        : "Leitura do mouse permitida até desconectar ou reiniciar.");
     } catch (error) {
       setFailed(true);
       setResult(String(error));
@@ -77,23 +81,23 @@ export function SettingsPanel({ settings, onSave }: Props) {
     <form className="panel settings-form" onSubmit={(event) => { event.preventDefault(); void save(); }}>
       <BindingField label="Controle de voz do CS2" kind="voice" value={draft.voiceKey}
         onChange={(voiceKey) => setDraft({ ...draft, voiceKey })} />
-      <p className="hint">Capture a mesma tecla física ou botão configurado no jogo. Ao trocar entre teclado e mouse, autorize o novo dispositivo no GNOME.</p>
+      <p className="hint">Capture o controle configurado no jogo. Na primeira autorização de teclado ou mouse, mantenha a opção de lembrar a seleção no GNOME.</p>
       <div className="source-field">
         <label>Mouse para atalhos globais
           <select value={draft.shortcutMouse ?? ""} onChange={(event) => setDraft({ ...draft, shortcutMouse: event.target.value || null })}>
             <option value="">Desativado</option>
             {draft.shortcutMouse && !mice.some(({ id }) => id === draft.shortcutMouse) &&
               <option value={draft.shortcutMouse}>Mouse selecionado indisponível</option>}
-            {mice.map(({ id, available }) => <option key={id} value={id}>
-              {id.split("/").at(-1)}{available ? "" : " · sem permissão de leitura"}
+            {mice.map(({ id, available, persistent }) => <option key={id} value={id}>
+              {id.split("/").at(-1)}{!available ? " · sem permissão de leitura" : persistent ? " · leitura permanente" : " · leitura temporária"}
             </option>)}
           </select>
         </label>
         <div className="actions">
-          {mice.some(({ id, available }) => id === draft.shortcutMouse && !available) &&
-            <button className="secondary" type="button" disabled={granting} onClick={() => {
-              if (draft.shortcutMouse) void grantMouseRead(draft.shortcutMouse);
-            }}>{granting ? "Aguardando Ubuntu…" : "Permitir leitura"}</button>}
+          {selectedMouse && (!selectedMouse.available || (selectedMouse.persistenceAvailable && !selectedMouse.persistent)) &&
+            <button className="secondary" type="button" disabled={granting} onClick={() => void grantMouseRead(selectedMouse.id)}>
+              {granting ? "Aguardando autorização…" : selectedMouse.persistenceAvailable ? "Permitir leitura permanente" : "Permitir leitura"}
+            </button>}
           <button className="secondary" type="button" disabled={granting} onClick={() => void loadMice(true)}>Reconectar mouse</button>
         </div>
       </div>
